@@ -33,12 +33,6 @@
   margin-bottom: 16px;
 }
 
-.rd-root .rd-vs-demo {
-  display: flex;
-  justify-content: center;
-  padding: 0 20px 48px;
-}
-
 /* 관리 화면 안 "조문객 화면 미리보기" 창에 넣을 때의 바탕 */
 .rd-root .rd-vs-modalframe {
   display: flex;
@@ -114,6 +108,12 @@
   border-radius: 50%;
   background: var(--rd-shadow);
   border: 1px solid var(--rd-line);
+}
+
+/* 실제 영정 사진 — 원 안에 꽉 채운다 */
+.rd-root img.rd-vs-portrait {
+  display: block;
+  object-fit: cover;
 }
 
 .rd-root .rd-vs-lede {
@@ -565,26 +565,6 @@
   box-sizing: border-box;
   padding: 56px 40px;
   gap: 14px;
-}
-
-.rd-root .rd-vs-index {
-  margin: 24px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.rd-root .rd-vs-index li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.rd-root .rd-vs-index code {
-  font-size: 13px;
-  color: var(--rd-ink-small);
 }
 
 /* ───────── 휴대폰 배치 (≤767) ───────── */

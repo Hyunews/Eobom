@@ -1,54 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { BACKEND_URL } from '../../../config';
+import { ApiError, apiFetch, apiFetchRaw } from '../../../lib/api';
 import { formatKST, formatDeathDate } from '../../../utils/obituaryCard';
 import { copyObituaryLink } from '../../../utils/kakaoShare';
-import { sleep, type DemoOption } from '../../parts/RdDemo';
+import { useAuth } from '../../auth/AuthProvider';
 import { RdButton } from '../../parts/RdButtons';
 import { RdField, RdInput } from '../../parts/RdInputs';
 import { RdDialog, RdLoginGate } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconChevronLeft, IconChevronRight, IconErrorCircle } from '../../parts/icons';
 import { Chrysanthemum, VisitorShell, VsConnectionFailed, VsFoot } from './visitorParts';
-import {
-  DEFAULT_EPITAPH,
-  GUESTBOOK,
-  MEMORIAL_PLAIN,
-  MEMORIAL_WITH_PORTRAIT,
-  type ExGuestEntry,
-  type ExMemorial,
-} from './visitorData';
+import { DEFAULT_EPITAPH, type ExGuestEntry, type ExMemorial } from './visitorData';
 import './visitor.css';
 
-// 8단계 묶음 6 · /preview/visitor/memorial — 추모관 공개 화면(판 3-4 기본 · 3-5 방명록 창 · 3-6 상태 · 3-4 글 삭제 창).
-// 정본: 05-01 §6.1-2 · 3단계 캔버스 묶음 2. 예시 값은 지어낸 값(visitorData.ts). 서버를 부르지 않는다 —
-// 방명록 남기기·삭제·헌화는 미리보기 안에서만 움직인다(실제 연결은 10단계 교체 때).
+// /m/:slug — 추모관 공개 화면(판 3-4 기본 · 3-5 방명록 창 · 3-6 상태 · 3-4 글 삭제 창). 정본: 05-01 §6.1-2 · 3단계 캔버스 묶음 2.
+// 10-4: 서버 연결(지금 pages/MemorialLandingPage.tsx와 같은 호출). 보기·헌화는 로그인 없이, 방명록 쓰기는 로그인 필수(09-29).
+// 헌화 1인 1회 제한은 이 브라우저의 localStorage(추모관마다 키 하나)가 전부다 — 서버는 비회원 헌화를 막지 않는다(2026-09-21 사용자 확인).
+// 내 글 [삭제] = 로그인한 요청일 때 서버가 글마다 더하는 mine(05-01 §4.2) · 삭제는 DELETE /api/me/guestbook-entries/:id(00-36 §4.7-1).
 
 const PAGE_SIZE = 5;
 const DELETE_FAIL = '삭제 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
 const WRITE_FAIL = '방명록 작성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
-const VIEWER_NAME = '김영희';
 
-type Dlg = null | 'gate' | 'form' | 'formError' | 'formBusy' | 'del' | 'delBusy' | 'delFail';
+type Dlg = null | 'gate' | 'form' | 'del';
 type Tribute = 'idle' | 'busy' | 'duplicate' | 'done' | 'error';
-
-const DEMOS: DemoOption[] = [
-  { value: 'portrait', label: '영정 사진 있음 · 로그인 후 (3-4)', group: '기본' },
-  { value: 'plain', label: '영정 사진 없음 · 추모 문구 있음 (3-4)', group: '기본' },
-  { value: 'out', label: '로그인 전 — 내 글 [삭제] 없음 (3-4)', group: '기본' },
-  { value: 'empty', label: '방명록 없음 (3-4)', group: '기본' },
-  { value: 'listFail', label: '방명록 불러오기 실패 (3-6)', group: '상태' },
-  { value: 'tributeDup', label: '이미 헌화함 (3-6)', group: '상태' },
-  { value: 'tributeError', label: '헌화 오류 (3-6)', group: '상태' },
-  { value: 'loading', label: '불러오는 중 (3-6)', group: '상태' },
-  { value: 'offline', label: '접속 실패 (3-6)', group: '상태' },
-  { value: 'missing', label: '없음 (3-6)', group: '상태' },
-  { value: 'dlgGate', label: '방명록 창 · 로그인 전 (3-5)', group: '창' },
-  { value: 'dlgForm', label: '방명록 창 · 처음 (3-5)', group: '창' },
-  { value: 'dlgFormError', label: '방명록 창 · 오류 글 (3-5)', group: '창' },
-  { value: 'dlgFormBusy', label: '방명록 창 · 남기는 중… (3-5)', group: '창' },
-  { value: 'dlgDel', label: '글 삭제 창 · 기본 (3-4)', group: '창' },
-  { value: 'dlgDelBusy', label: '글 삭제 창 · 삭제 중… (3-4)', group: '창' },
-  { value: 'dlgDelFail', label: '글 삭제 창 · 실패 (3-4)', group: '창' },
-];
 
 const IconHeart = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -96,22 +72,20 @@ function GuestPager({ page, total, onChange }: { page: number; total: number; on
 }
 
 function GuestFormDialog({
+  author,
   error,
   busy,
-  initialRelation,
-  initialMessage,
   onCancel,
   onSubmit,
 }: {
+  author: string;
   error?: string;
   busy?: boolean;
-  initialRelation?: string;
-  initialMessage?: string;
   onCancel: () => void;
   onSubmit: (relation: string, message: string) => void;
 }) {
-  const [relation, setRelation] = useState(initialRelation ?? '');
-  const [message, setMessage] = useState(initialMessage ?? '');
+  const [relation, setRelation] = useState('');
+  const [message, setMessage] = useState('');
   return (
     <RdDialog
       form
@@ -129,7 +103,7 @@ function GuestFormDialog({
         </>
       }
     >
-      <p className="rd-vs-dlg__author">작성자: {VIEWER_NAME}</p>
+      <p className="rd-vs-dlg__author">작성자: {author}</p>
       <RdField label="고인과의 관계" optional>
         {(p) => <RdInput {...p} type="text" value={relation} onChange={(e) => setRelation(e.target.value)} />}
       </RdField>
@@ -223,32 +197,81 @@ function MemorialSkeleton() {
 }
 
 export function VisitorMemorialPage() {
-  const [demo, setDemo] = useState('portrait');
-  const loggedIn = demo !== 'out';
-  const memorial: ExMemorial = demo === 'plain' ? MEMORIAL_PLAIN : MEMORIAL_WITH_PORTRAIT;
+  const { slug } = useParams<{ slug: string }>();
+  const { currentUser, openLogin } = useAuth();
+  const loggedIn = !!currentUser;
 
-  const [entries, setEntries] = useState<ExGuestEntry[]>(GUESTBOOK);
+  const [memorial, setMemorial] = useState<ExMemorial | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
+
+  const [entries, setEntries] = useState<ExGuestEntry[]>([]);
+  const [listFailed, setListFailed] = useState(false);
   const [page, setPage] = useState(1);
   const [tribute, setTribute] = useState<Tribute>('idle');
-  const [count, setCount] = useState(memorial.tributeCount);
+  const [count, setCount] = useState(0);
   const [dlg, setDlg] = useState<Dlg>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const [formError, setFormError] = useState<string | undefined>();
   const [target, setTarget] = useState<ExGuestEntry | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  const [delError, setDelError] = useState<string | undefined>();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // 보기 상태를 고르면 그 상태로 처음부터 다시 그린다.
-  const select = (v: string) => {
-    setDemo(v);
-    setEntries(v === 'empty' ? [] : GUESTBOOK);
-    setPage(1);
-    setFeedback(null);
-    setCount(MEMORIAL_WITH_PORTRAIT.tributeCount);
-    setTribute(v === 'tributeDup' ? 'duplicate' : v === 'tributeError' ? 'error' : 'idle');
-    const mine = GUESTBOOK.find((g) => g.mine) ?? null;
-    setTarget(mine);
-    setDlg(
-      ({ dlgGate: 'gate', dlgForm: 'form', dlgFormError: 'formError', dlgFormBusy: 'formBusy', dlgDel: 'del', dlgDelBusy: 'delBusy', dlgDelFail: 'delFail' } as Record<string, Dlg>)[v] ?? null,
-    );
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    setConnectionFailed(false);
+    setNotFound(false);
+    fetch(`${BACKEND_URL}/api/memorials/${slug}`)
+      .then(async (res) => {
+        if (res.status === 404) {
+          setNotFound(true);
+          return null;
+        }
+        if (res.status >= 500 || res.status === 429) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((json) => {
+        if (!json) return;
+        if (json.status === 'success') {
+          setMemorial(json.data);
+          setCount(json.data.tributeCount);
+        } else {
+          setNotFound(true);
+        }
+      })
+      .catch(() => setConnectionFailed(true))
+      .finally(() => setLoading(false));
+  }, [slug, retryKey]);
+
+  // 방명록 — 로그인한 요청이면 서버가 글마다 mine을 더한다. 로그인 상태가 바뀌면 다시 읽는다. 인증은 선택이라 실패해도 401이 아니다.
+  useEffect(() => {
+    if (!slug || notFound || connectionFailed) return;
+    setListFailed(false);
+    apiFetchRaw(`/api/memorials/${slug}/guestbook`, 'USER')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.status === 'success') setEntries(json.data);
+        else setListFailed(true);
+      })
+      .catch(() => setListFailed(true));
+  }, [slug, notFound, connectionFailed, currentUser]);
+
+  // 헌화는 로그인 정보를 보내지 않는다 — 1인 1회 제한은 이 브라우저의 localStorage(추모관마다 키 하나). 저장소가 막힌 환경(시크릿 모드 등)에서는 조용히 넘어가고 제한만 없어진다.
+  const tributeKey = slug ? `eobom_tributed_${slug}` : null;
+  const markTributed = () => {
+    if (!tributeKey) return;
+    try { localStorage.setItem(tributeKey, '1'); } catch { /* 저장 불가 환경 — 제한 없이 진행 */ }
   };
+  useEffect(() => {
+    if (!tributeKey) return;
+    try {
+      if (localStorage.getItem(tributeKey) === '1') setTribute('duplicate');
+    } catch { /* 저장 불가 환경 */ }
+  }, [tributeKey]);
 
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
   const shown = entries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -264,46 +287,102 @@ export function VisitorMemorialPage() {
     setPage((p) => Math.min(totalPages, Math.max(1, p + (dx < 0 ? 1 : -1))));
   };
 
+  // 주소는 현재 주소가 아니라 이미 나간 링크 모양(origin + /m/slug)으로 고정한다.
   const onCopy = async () => {
-    const ok = await copyObituaryLink(window.location.href);
+    if (!slug) return;
+    const ok = await copyObituaryLink(`${window.location.origin}/m/${slug}`);
     setFeedback(ok ? { ok, text: '링크가 복사되었습니다.' } : { ok, text: '복사에 실패했습니다. 주소창의 링크를 직접 복사해 주세요.' });
   };
 
   const onTribute = async () => {
+    if (!slug || tribute === 'busy' || tribute === 'duplicate' || tribute === 'done') return;
     setTribute('busy');
-    await sleep(500);
-    setCount((c) => c + 1);
-    setTribute('done');
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/memorials/${slug}/tributes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (res.status === 409) {
+        markTributed();
+        setTribute('duplicate');
+        return;
+      }
+      if (json.status !== 'success') {
+        setTribute('error');
+        return;
+      }
+      setCount(json.data.tributeCount);
+      markTributed();
+      setTribute('done');
+    } catch {
+      setTribute('error');
+    }
+  };
+
+  const openForm = () => {
+    setFormError(undefined);
+    setDlg(loggedIn ? 'form' : 'gate');
+  };
+
+  const closeForm = () => {
+    if (formBusy) return;
+    setDlg(null);
+    setFormError(undefined);
   };
 
   const submitGuest = async (relation: string, message: string) => {
-    setDlg('formBusy');
-    await sleep(700);
-    // 새 글을 남기면 1쪽으로(05-01 §6.1-2 / 00-39 §6.7)
-    setEntries((list) => [
-      { id: `n${Date.now()}`, authorName: VIEWER_NAME, relationToDeceased: relation.trim() || null, message: message.trim(), createdAt: new Date().toISOString(), mine: true },
-      ...list,
-    ]);
-    setPage(1);
-    setDlg(null);
+    if (!slug || formBusy) return;
+    setFormBusy(true);
+    setFormError(undefined);
+    try {
+      // 로그인 토큰을 함께 보낸다 — 09-29부터 서버는 토큰이 없거나 유효하지 않으면 401. 작성자 이름은 서버가 로그인 이름으로 정한다.
+      const res = await apiFetchRaw(`/api/memorials/${slug}/guestbook`, 'USER', {
+        method: 'POST',
+        body: JSON.stringify({ relationToDeceased: relation, message }),
+      });
+      const json = await res.json();
+      if (json.status !== 'success') {
+        setFormError(json.message || WRITE_FAIL);
+        return;
+      }
+      // 새 글을 남기면 1쪽으로(05-01 §6.1-2 / 00-39 §6.7). 방금 쓴 글이라 내 글이다.
+      setEntries((list) => [{ ...json.data, mine: true }, ...list]);
+      setPage(1);
+      setDlg(null);
+    } catch {
+      setFormError(WRITE_FAIL);
+    } finally {
+      setFormBusy(false);
+    }
   };
 
   const doDelete = async () => {
-    if (!target) return;
-    setDlg('delBusy');
-    await sleep(700);
-    // 지운 뒤 그 줄이 목록에서 빠진다
-    setEntries((list) => list.filter((g) => g.id !== target.id));
-    setDlg(null);
-    setTarget(null);
+    if (!target || delBusy) return;
+    setDelBusy(true);
+    setDelError(undefined);
+    try {
+      await apiFetch(`/api/me/guestbook-entries/${target.id}`, 'USER', { method: 'DELETE' });
+      // 지운 뒤 그 줄이 목록에서 빠진다. 쪽이 비면 마지막 쪽으로 물린다.
+      const rest = entries.filter((g) => g.id !== target.id);
+      setEntries(rest);
+      setPage((p) => Math.min(p, Math.max(1, Math.ceil(rest.length / PAGE_SIZE))));
+      setDlg(null);
+      setTarget(null);
+    } catch (e) {
+      setDelError(e instanceof ApiError ? e.message : DELETE_FAIL);
+    } finally {
+      setDelBusy(false);
+    }
   };
 
   let body: React.ReactNode;
-  if (demo === 'loading') {
+  if (loading) {
     body = <MemorialSkeleton />;
-  } else if (demo === 'offline') {
-    body = <div className="rd-vs-wrap"><VsConnectionFailed onRetry={() => select('portrait')} /></div>;
-  } else if (demo === 'missing') {
+  } else if (connectionFailed) {
+    body = <div className="rd-vs-wrap"><VsConnectionFailed onRetry={() => setRetryKey((k) => k + 1)} /></div>;
+  } else if (notFound || !memorial) {
     body = (
       <div className="rd-vs-wrap">
         <RdState kind="missing" title="추모관을 찾을 수 없습니다." desc="링크가 만료되었거나 잘못된 주소일 수 있습니다." />
@@ -324,7 +403,7 @@ export function VisitorMemorialPage() {
               <p role="status" className={`rd-vs-copy-note${feedback.ok ? '' : ' is-fail'}`}>{feedback.text}</p>
             )}
             <Chrysanthemum className="rd-vs-flower" />
-            {hasPortrait && <div className="rd-vs-portrait" role="img" aria-label="영정 사진 자리" />}
+            {hasPortrait && <img className="rd-vs-portrait" src={memorial.portraitUrl as string} alt={`故 ${memorial.deceasedName} 영정 사진`} />}
             <p className="rd-vs-lede">삼가 고인의 명복을 빕니다</p>
             <h1 className="rd-vs-name">故 {memorial.deceasedName}</h1>
             {memorial.deceasedDeathDate && <p className="rd-vs-death">{formatDeathDate(memorial.deceasedDeathDate)} 별세</p>}
@@ -334,7 +413,7 @@ export function VisitorMemorialPage() {
 
           <section className="rd-vs-sec">
             <h2 className="rd-vs-sec__title rd-vs-sec__title--guest">추모 방명록</h2>
-            {demo === 'listFail' ? (
+            {listFailed ? (
               <p className="rd-vs-listfail" role="alert">
                 <IconErrorCircle size={20} />
                 <span>방명록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.</span>
@@ -372,6 +451,7 @@ export function VisitorMemorialPage() {
                             place="row"
                             onClick={() => {
                               setTarget(g);
+                              setDelError(undefined);
                               setDlg('del');
                             }}
                           >
@@ -389,7 +469,7 @@ export function VisitorMemorialPage() {
 
           <section className="rd-vs-sec">
             <div className="rd-vs-tribute">
-              <RdButton kind="secondary" className="rd-vs-tribute__guest" onClick={() => setDlg(loggedIn ? 'form' : 'gate')}>방명록 남기기</RdButton>
+              <RdButton kind="secondary" className="rd-vs-tribute__guest" onClick={openForm}>방명록 남기기</RdButton>
               <p className="rd-vs-tribute__count">지금까지 <strong>{count}번</strong> 헌화되었습니다.</p>
               <RdButton className="rd-vs-tribute__btn" disabled={locked} onClick={onTribute}>
                 <IconHeart />
@@ -410,26 +490,27 @@ export function VisitorMemorialPage() {
   }
 
   return (
-    <VisitorShell demo={{ value: demo, options: DEMOS, onChange: select }}>
+    <VisitorShell>
       {body}
-      {dlg === 'gate' && <RdLoginGate screenName="방명록 남기기" onClose={() => setDlg(null)} onLogin={() => select('portrait')} />}
-      {(dlg === 'form' || dlg === 'formError' || dlg === 'formBusy') && (
-        <GuestFormDialog
-          key={dlg === 'form' ? 'blank' : 'filled'}
-          error={dlg === 'formError' ? WRITE_FAIL : undefined}
-          busy={dlg === 'formBusy'}
-          initialRelation={dlg === 'form' ? '' : '직장 동료'}
-          initialMessage={dlg === 'form' ? '' : '갑작스러운 소식에 믿기지 않습니다. 편히 쉬시길 바랍니다.'}
-          onCancel={() => setDlg(null)}
-          onSubmit={submitGuest}
+      {dlg === 'gate' && (
+        <RdLoginGate
+          screenName="방명록 남기기"
+          onClose={() => setDlg(null)}
+          onLogin={() => {
+            setDlg(null);
+            openLogin();
+          }}
         />
       )}
-      {(dlg === 'del' || dlg === 'delBusy' || dlg === 'delFail') && target && (
+      {dlg === 'form' && currentUser && (
+        <GuestFormDialog author={currentUser} error={formError} busy={formBusy} onCancel={closeForm} onSubmit={submitGuest} />
+      )}
+      {dlg === 'del' && target && memorial && (
         <DeleteDialog
           name={memorial.deceasedName}
           message={target.message}
-          busy={dlg === 'delBusy'}
-          error={dlg === 'delFail' ? DELETE_FAIL : undefined}
+          busy={delBusy}
+          error={delError}
           onCancel={() => setDlg(null)}
           onDelete={doDelete}
         />

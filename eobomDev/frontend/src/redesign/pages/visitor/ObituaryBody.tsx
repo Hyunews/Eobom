@@ -1,7 +1,7 @@
 import React from 'react';
 import { formatKST, formatDeathDate } from '../../../utils/obituaryCard';
 import { IconArrowOut } from '../../parts/icons';
-import { Chrysanthemum, VsFoot } from './visitorParts';
+import { Chrysanthemum, VsFoot, visitorPath } from './visitorParts';
 import type { ExObituary } from './visitorData';
 import './visitor.css';
 
@@ -152,7 +152,7 @@ export function ObituaryBody({
 
       {data.memorialSlug && (
         // 추모관 들어가기 — 카드 밖, 카드 아래 14(그림자 6 + 8)
-        <a href="#" onClick={(e) => e.preventDefault()} className="rd-vs-memorial-btn">
+        <a href={visitorPath(`m/${data.memorialSlug}`)} className="rd-vs-memorial-btn">
           <IconFlower />
           추모관 들어가기
         </a>
