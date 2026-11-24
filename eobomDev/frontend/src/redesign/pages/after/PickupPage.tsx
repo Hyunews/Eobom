@@ -1,19 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import estateVendors from '../../../mockData/estateVendors.json';
+import { LOCATION_FEATURE_ENABLED } from '../../../config';
+import { LoginRequired } from '../../auth/LoginRequired';
 import { RdButton } from '../../parts/RdButtons';
-import { DemoBar, type DemoOption } from '../../parts/RdDemo';
 import { RdPageHead } from '../../parts/RdNav';
 import { RdNotice } from '../../parts/RdNotices';
-import { RdAlertDialog, RdDialog, RdLoginGate } from '../../parts/RdModal';
+import { RdAlertDialog, RdDialog } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconPin } from '../../parts/icons';
 import { useIsPhone } from '../../useIsPhone';
-import { InquiryDialog } from './InquiryDialog';
 import { LocationBox, type LocationState } from './LocationBox';
+import { reverseGeocode, useDetectedLocation } from './useDetectedLocation';
 import './after.css';
 
-// 8단계 묶음 5 · /preview/pickup — 2단계 캔버스 판 2-4(기본) · 2-5(업체 창·상태) · 2-11(견적 신청 창).
-// 업체는 지금 코드와 같은 예시 자료(estateVendors.json). 서버·위치 없이 움직인다.
+// 10단계 묶음 10-3 · 유품 정리 업체 검색 — 2단계 캔버스 판 2-4(기본) · 2-5(업체 창·상태).
+// 업체는 지금도 예시 목업(estateVendors.json, 🔒 업체 데이터 확보 대기 — pending-approvals)이라 그대로 읽는다.
+// 규칙은 지금 화면(pages/PickupPage.tsx)에서 옮겼다: 로그인 가림판 · 위치로 지역 자동 채움 · 지역·검색어 필터.
+// 견적 신청은 받을 업체가 없어 지금처럼 "예시 업체" 알림만 띄운다(서버에 견적 접수 API가 없다).
 
 interface Vendor {
   name: string;
@@ -24,41 +27,67 @@ interface Vendor {
 }
 const VENDORS = estateVendors as Vendor[];
 
-const DEMOS: DemoOption[] = [
-  { value: 'normal', label: '기본 (위치 확인됨)' },
-  { value: 'login', label: '로그인 전' },
-  { value: 'checking', label: '위치 확인 중', group: '위치' },
-  { value: 'fallback', label: '위치 기본값', group: '위치' },
-  { value: 'failed', label: '위치 확인 실패', group: '위치' },
-  { value: 'empty', label: '결과 없음', group: '결과' },
-  { value: 'est', label: '견적 신청 창 (제휴 업체 등록 후 화면)', group: '견적 신청 창' },
-  { value: 'est-noaddr', label: '견적 신청 창, 주소 없이 신청', group: '견적 신청 창' },
-  { value: 'est-noconsent', label: '견적 신청 창, 동의하지 않고 신청', group: '견적 신청 창' },
-];
+const TITLE = '유품 정리 업체 검색';
+const DESC_WEB = '지역 기반 유품 정리·수거 전문 업체와 연결해 드립니다.';
+const DESC_PHONE = '유품 정리·수거 전문 업체와 연결해 드립니다.';
+
+// 시/도 → 시/군/구. 보유 업체(예시) 데이터에서 직접 뽑아 항상 결과가 있는 지역만 고르게 한다.
+const REGIONS = (() => {
+  const map: Record<string, Set<string>> = {};
+  for (const v of VENDORS) (map[v.province] ??= new Set()).add(v.district);
+  const out: Record<string, string[]> = {};
+  Object.keys(map)
+    .sort((a, b) => a.localeCompare(b, 'ko'))
+    .forEach((p) => (out[p] = Array.from(map[p]).sort((a, b) => a.localeCompare(b, 'ko'))));
+  return out;
+})();
 
 export function PickupPage() {
   const phone = useIsPhone();
-  const [demo, setDemo] = useState('normal');
+  return (
+    <LoginRequired screenName={TITLE} title={TITLE} desc={phone ? DESC_PHONE : DESC_WEB}>
+      <PickupBody />
+    </LoginRequired>
+  );
+}
+
+function PickupBody() {
+  const phone = useIsPhone();
   const [province, setProvince] = useState('');
   const [district, setDistrict] = useState('');
   const [query, setQuery] = useState('');
   const [applied, setApplied] = useState({ province: '', district: '', query: '' });
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const [example, setExample] = useState(false);
-  const [estimate, setEstimate] = useState<string | null>(null);
+  const [locName, setLocName] = useState('');
+  const [locFailed, setLocFailed] = useState(false);
 
-  const regions = useMemo(() => {
-    const map: Record<string, Set<string>> = {};
-    for (const v of VENDORS) (map[v.province] ??= new Set()).add(v.district);
-    const out: Record<string, string[]> = {};
-    Object.keys(map)
-      .sort((a, b) => a.localeCompare(b, 'ko'))
-      .forEach((p) => (out[p] = Array.from(map[p]).sort((a, b) => a.localeCompare(b, 'ko'))));
-    return out;
-  }, []);
+  const detected = useDetectedLocation(true);
+
+  // 위치가 잡히면 지역 이름을 보이고, 예시 업체 데이터에 있는 지역이면 지역 칸을 채워 바로 적용한다
+  // (기본 위치로 대신한 경우도 같다 — 01-01 §6 R-6). 없는 지역이면 그대로 비워 둔다.
+  useEffect(() => {
+    if (!detected) return;
+    let dead = false;
+    reverseGeocode(detected).then((r) => {
+      if (dead) return;
+      if (!r) {
+        setLocFailed(true);
+        return;
+      }
+      setLocName(r.region);
+      if (!REGIONS[r.province]) return;
+      const d = REGIONS[r.province].includes(r.district) ? r.district : '';
+      setProvince(r.province);
+      setDistrict(d);
+      setApplied((a) => ({ ...a, province: r.province, district: d }));
+    });
+    return () => {
+      dead = true;
+    };
+  }, [detected]);
 
   const shown = useMemo(() => {
-    if (demo === 'empty') return [];
     const q = applied.query;
     return VENDORS.filter((v) => {
       if (applied.province && v.province !== applied.province) return false;
@@ -66,42 +95,23 @@ export function PickupPage() {
       if (q && !v.name.includes(q) && !v.region.includes(q)) return false;
       return true;
     });
-  }, [demo, applied]);
+  }, [applied]);
 
-  const loc: LocationState = demo === 'checking' ? 'checking' : demo === 'fallback' ? 'fallback' : demo === 'failed' ? 'failed' : 'real';
-  const locName = loc === 'fallback' ? '서울 중구' : '인천 연수구';
+  const loc: LocationState = locFailed ? 'failed' : !detected || !locName ? 'checking' : detected.fallback ? 'fallback' : 'real';
   const selected = openIdx !== null ? shown[openIdx] : null;
-
-  const estDemo =
-    demo === 'est' || demo === 'est-noaddr' || demo === 'est-noconsent'
-      ? { noAddress: demo === 'est-noaddr', noConsent: demo === 'est-noconsent' }
-      : null;
-
   const apply = () => setApplied({ province, district, query: query.trim() });
-  const bar = <DemoBar value={demo} options={DEMOS} onChange={(v) => { setDemo(v); setOpenIdx(null); setExample(false); setEstimate(null); }} />;
-  const ask = (name: string) => (estDemo ? setEstimate(name) : setExample(true));
-
-  if (demo === 'login') {
-    return (
-      <div className="rd-container rd-screen">
-        <RdPageHead title="유품 정리 업체 검색" desc={phone ? '유품 정리·수거 전문 업체와 연결해 드립니다.' : '지역 기반 유품 정리·수거 전문 업체와 연결해 드립니다.'} />
-        <div className="rd-af-gatebox"><RdLoginGate screenName="유품 정리 업체 검색" contained /></div>
-        {bar}
-      </div>
-    );
-  }
 
   return (
     <div className="rd-container rd-screen">
-      <RdPageHead title="유품 정리 업체 검색" desc={phone ? '유품 정리·수거 전문 업체와 연결해 드립니다.' : '지역 기반 유품 정리·수거 전문 업체와 연결해 드립니다.'} />
+      <RdPageHead title={TITLE} desc={phone ? DESC_PHONE : DESC_WEB} />
 
-      {!phone && <RdNotice tone="info" title="가까운 지역 업체를 보여드리기 위해 위치 정보를 사용합니다." />}
+      {!phone && LOCATION_FEATURE_ENABLED && <RdNotice tone="info" title="가까운 지역 업체를 보여드리기 위해 위치 정보를 사용합니다." />}
 
       <LocationBox
         state={loc}
         name={locName}
-        provinces={Object.keys(regions)}
-        districts={province ? regions[province] ?? [] : []}
+        provinces={Object.keys(REGIONS)}
+        districts={province ? REGIONS[province] ?? [] : []}
         province={province}
         district={district}
         onProvince={(v) => { setProvince(v); setDistrict(''); }}
@@ -113,6 +123,7 @@ export function PickupPage() {
         searchPlaceholder="업체명 또는 지역명으로 검색"
       />
 
+      {/* 🔴 03-02 §6.2 · 00-14 §4-2 — 유품은 상속재산이다. 막지는 않되 견적 신청 전에 항상 보여준다. 사실만 쓴다 */}
       {phone ? (
         <RdNotice tone="caution" title="유품을 처분하면 상속포기·한정승인을 못 할 수 있습니다(민법 제1026조)." />
       ) : (
@@ -132,16 +143,14 @@ export function PickupPage() {
                 <button type="button" className="rd-af-vendor__name" onClick={() => setOpenIdx(i)}>{v.name}</button>
               </h3>
               <div className="rd-card__foot rd-af-vendor__foot">
-                <RdButton kind="secondary" place="row" className="rd-af-vendor__ask" onClick={() => ask(v.name)}>견적 신청</RdButton>
+                <RdButton kind="secondary" place="row" className="rd-af-vendor__ask" onClick={() => setExample(true)}>견적 신청</RdButton>
               </div>
             </article>
           ))}
         </div>
       )}
 
-      {bar}
-
-      {selected && !estimate && (
+      {selected && (
         <RdDialog
           eyebrow="예시 데이터"
           title={selected.name}
@@ -150,7 +159,7 @@ export function PickupPage() {
           footer={
             <>
               <RdButton kind="secondary" place="dialog" onClick={() => setOpenIdx(null)}>닫기</RdButton>
-              <RdButton place="dialog" onClick={() => ask(selected.name)}>견적 신청</RdButton>
+              <RdButton place="dialog" onClick={() => setExample(true)}>견적 신청</RdButton>
             </>
           }
         >
@@ -169,10 +178,6 @@ export function PickupPage() {
           desc="실제 제휴 서비스는 준비 중이라 이 견적 신청은 접수되지 않습니다."
           onOk={() => setExample(false)}
         />
-      )}
-
-      {estimate && estDemo && (
-        <InquiryDialog kind="estate" name={estimate} demo={estDemo} onClose={() => { setEstimate(null); setOpenIdx(null); }} />
       )}
     </div>
   );

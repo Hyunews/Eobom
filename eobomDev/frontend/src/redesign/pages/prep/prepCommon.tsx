@@ -3,9 +3,6 @@ import { IconCheck, IconErrorCircle } from '../../parts/icons';
 import './prep.css';
 
 // 엔딩노트 공통 조각 — 저장 줄 · 내려받기 · 인쇄.
-// 아래 두 줄은 10-3 화면(행정 가이드 등)이 아직 여기서 가져다 쓴다 — 쓰는 곳이 0이 되는 묶음에서 지운다.
-export { DemoBar, sleep } from '../../parts/RdDemo';
-export type { DemoOption } from '../../parts/RdDemo';
 
 export type SaveState = 'idle' | 'saving' | 'ok' | 'fail';
 

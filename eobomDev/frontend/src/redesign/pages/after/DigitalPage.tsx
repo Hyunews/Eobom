@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
-import { DemoBar, type DemoOption } from '../../parts/RdDemo';
+import React from 'react';
+import { LoginRequired } from '../../auth/LoginRequired';
 import { RdPageHead } from '../../parts/RdNav';
 import { RdSourceTip, RdTipHost } from '../../parts/RdNotices';
-import { RdLoginGate } from '../../parts/RdModal';
 import { IconArrow, IconArrowOut, IconCheck, IconChevronDown, IconClose } from '../../parts/icons';
 import './after.css';
 
-// 8단계 묶음 5 · /preview/digital-estate — 2단계 캔버스 판 2-20(10-22 재구성: 찾기 → 정리하기 2구간) · 2-21(출처 말풍선) · 2-24(가림판).
-// 문구는 캔버스 판 2-20 그대로. 서버 호출 없는 화면이라 미리보기도 정적이다.
+// 10단계 묶음 10-3 · 디지털 정산 — 2단계 캔버스 판 2-20(10-22 재구성: 찾기 → 정리하기 2구간) · 2-21(출처 말풍선) · 2-24(가림판).
+// 문구는 캔버스 판 2-20 그대로. 서버 호출 없는 정적 화면이다(지금 pages/DigitalEstatePage.tsx도 같다).
 
 // 04-03 §1.1 표 — KISO 정책규정 제28조 원문. 🔴 고치거나 요약하지 않는다(지금 코드 KISO_28과 같은 글).
 const KISO_28 = {
@@ -184,32 +183,18 @@ function ArrangeSection() {
   );
 }
 
-const DEMOS: DemoOption[] = [
-  { value: 'normal', label: '기본' },
-  { value: 'login', label: '로그인 전' },
-];
+const TITLE = '디지털 정산';
+const DESC = '고인의 금융·구독 계정을 공공 서비스로 찾아보세요.';
 
+// 로그인한 사람만 본다(00-34 §2.4). 서버를 부르지 않는 정적 안내라 가림판 말고는 연결할 것이 없다.
 export function DigitalPage() {
-  const [demo, setDemo] = useState('normal');
-  const desc = '고인의 금융·구독 계정을 공공 서비스로 찾아보세요.';
-  const bar = <DemoBar value={demo} options={DEMOS} onChange={setDemo} />;
-
-  if (demo === 'login') {
-    return (
-      <div className="rd-container rd-screen">
-        <RdPageHead title="디지털 정산" desc={desc} />
-        <div className="rd-af-gatebox"><RdLoginGate screenName="디지털 정산" contained /></div>
-        {bar}
-      </div>
-    );
-  }
-
   return (
-    <div className="rd-container rd-screen">
-      <RdPageHead title="디지털 정산" desc={desc} />
-      <FindSection />
-      <ArrangeSection />
-      {bar}
-    </div>
+    <LoginRequired screenName={TITLE} title={TITLE} desc={DESC}>
+      <div className="rd-container rd-screen">
+        <RdPageHead title={TITLE} desc={DESC} />
+        <FindSection />
+        <ArrangeSection />
+      </div>
+    </LoginRequired>
   );
 }

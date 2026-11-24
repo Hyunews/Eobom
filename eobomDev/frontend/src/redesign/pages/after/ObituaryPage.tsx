@@ -1,20 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { OBITUARY_CARD_IMAGE_URL } from '../../../config';
-import { formatObituaryCardDescription, formatObituaryCardTitle } from '../../../utils/obituaryCard';
+import { ApiError, apiFetch } from '../../../lib/api';
+import { formatKST, formatObituaryCardDescription, formatObituaryCardTitle } from '../../../utils/obituaryCard';
+import { buildObituarySmsHref, copyObituaryLink, ensureKakaoShareReady, reportObituaryShare, shareViaKakao, shareViaWebShareApi } from '../../../utils/kakaoShare';
+import { LoginRequired } from '../../auth/LoginRequired';
 import { RdButton, RdOptional, RdRequired, RdTextLink } from '../../parts/RdButtons';
-import { DemoBar, sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdField, RdInput, RdSaveBar, RdSelect } from '../../parts/RdInputs';
 import { RdPageHead } from '../../parts/RdNav';
-import { RdConfirmDialog, RdDangerDialog, RdDialog, RdLoginGate } from '../../parts/RdModal';
+import { RdConfirmDialog, RdDangerDialog, RdDialog } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconChevronDown, IconChevronRight, IconChevronUp, IconClose, IconErrorCircle, IconPencil, IconWarn } from '../../parts/icons';
 import { useIsPhone } from '../../useIsPhone';
 import { ObituaryBody } from '../visitor/ObituaryBody';
-import { OBIT_FULL } from '../visitor/visitorData';
+import type { ExObituary } from '../visitor/visitorData';
 import './after.css';
 
-// 8단계 묶음 5 · /preview/obituary — 2단계 캔버스 판 2-12~2-19(만들기 · 선택 정보 · 관리 · 공유 · 종료 · 수정 창 · 미리보기 창 · 확인 창 · 상태).
-// 서버·카카오 공유 없이 움직인다(전송은 예시 접수). 카드 제목·설명 만드는 규칙은 지금 코드(utils/obituaryCard)를 읽어 쓴다.
+// 10단계 묶음 10-3 · 모바일 부고장 만들기·관리 — 2단계 캔버스 판 2-12~2-19(만들기 · 선택 정보 · 관리 · 공유 · 종료 · 수정 창 · 미리보기 창 · 확인 창 · 상태).
+// 서버 `GET /api/me/obituaries` · `GET|PATCH|POST /api/obituaries[/:id]` · `PATCH /api/obituaries/:id/close` · `GET /api/me/memorials`.
+// 규칙은 지금 화면(pages/ObituaryPage.tsx)에서 옮겼다 — 정본 07-03 §5.3-2(내 것일 때만 관리 모드) · §6.2(작성 폼) · §6.4(미리보기) · §7(공유 폴백 사다리).
+// 카드 제목·설명 만드는 규칙은 지금 코드(utils/obituaryCard)를 그대로 읽는다.
+
+const STORAGE_KEY = 'eobom_my_obituary';
+const TITLE_MAKE = '모바일 부고장 작성';
+const DESC_MAKE = '고인 성함, 상주, 빈소, 발인 일시만 입력하면 3분 안에 부고장을 만들 수 있습니다.';
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface Mourner {
   name: string;
@@ -22,25 +32,13 @@ interface Mourner {
 }
 type FieldKey = 'deceased' | 'chief' | 'hall' | 'funeral' | 'bank' | 'holder' | 'accountNo' | 'falseReport' | 'reshared';
 
-const DEMOS: DemoOption[] = [
-  { value: 'make', label: '만들기 (진행 중 부고장 없음)' },
-  { value: 'manage', label: '관리 (진행 중)' },
-  { value: 'closed', label: '종료된 부고장' },
-  { value: 'login', label: '로그인 전', group: '상태' },
-  { value: 'loading', label: '불러오는 중 (뼈대 화면)', group: '상태' },
-  { value: 'loadfail', label: '불러오기 실패', group: '상태' },
-  { value: 'edited', label: '관리, 카드 내용을 고친 뒤 경고', group: '관리 변형' },
-  { value: 'nomemorial', label: '관리, 추모관 없음', group: '관리 변형' },
-  { value: 'shared-fail', label: '관리, 공유 실패 글 (링크 칸이 보임)', group: '관리 변형' },
-  { value: 'close-fail', label: '관리, 종료 실패 글', group: '관리 변형' },
-  { value: 'edit-fail', label: '관리, 수정 창에서 저장하면 실패 글', group: '관리 변형' },
-  { value: 'copy-fail', label: '관리, 복사 실패 글 (링크 칸이 보임)', group: '관리 변형' },
-  { value: 'mem-fail', label: '추모관 없음, [추모관 만들기] 확인하면 연결 실패 글', group: '관리 변형' },
-  { value: 'memlist-fail', label: '추모관 없음, [내 추모관 잇기] 목록 불러오기 실패 글', group: '관리 변형' },
-  { value: 'memlist-empty', label: '추모관 없음, [내 추모관 잇기] 이을 것 없음 글', group: '관리 변형' },
-];
+interface Ref {
+  id: string;
+  slug: string;
+  memorialSlug: string | null;
+}
 
-const EXAMPLE_URL = 'https://eobom.example/o/hong-gildong-2610';
+type Linking = 'idle' | 'making' | 'picker-loading' | 'picker' | 'picker-empty' | 'linking';
 
 function Req() {
   return <RdRequired narrow />;
@@ -66,11 +64,42 @@ export function AgreeRow({ id, kind, checked, onChange, error, children }: { id:
   );
 }
 
-export function ObituaryPage() {
-  const phone = useIsPhone();
-  const [demo, setDemo] = useState('make');
+function Skeleton() {
+  return (
+    <div className="rd-container rd-screen">
+      <div className="rd-af-skel" role="status" aria-busy="true" aria-label="불러오는 중">
+        <div className="rd-af-skel__bar rd-af-skel__bar--title" />
+        <div className="rd-af-skel__bar rd-af-skel__bar--sub" />
+        <div className="rd-af-skel__grid">
+          <div className="rd-af-skel__stage"><div className="rd-af-skel__card" /></div>
+          <div className="rd-af-skel__panel"><div className="rd-af-skel__bar" /><div className="rd-af-skel__line" /><div className="rd-af-skel__line" /><div className="rd-af-skel__line" /></div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-  // 만들기 칸
+export function ObituaryPage() {
+  return (
+    <LoginRequired screenName={TITLE_MAKE} title={TITLE_MAKE} desc={DESC_MAKE}>
+      <ObituaryBodyPage />
+    </LoginRequired>
+  );
+}
+
+function ObituaryBodyPage() {
+  const phone = useIsPhone();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  // §5.3-2 — 관리 모드는 서버가 "당신 것"이라고 확인해준 부고장일 때만 켜진다. 종료·수정은 이 id만 쓴다.
+  const [ref, setRef] = useState<Ref | null>(null);
+  const startedNew = useRef(false); // 새로 쓰기를 눌렀으면 주소가 바뀌어도 이전 부고장을 다시 불러오지 않는다
+
+  // 만들기 칸 — 필수 4: 고인 성함 · 상주 성함 · 빈소 위치 · 발인 일시
   const [deceased, setDeceased] = useState('');
   const [chief, setChief] = useState('');
   const [relation, setRelation] = useState('');
@@ -94,49 +123,171 @@ export function ObituaryPage() {
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [summary, setSummary] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [submitErr, setSubmitErr] = useState<string | null>(null);
 
   // 관리 화면
+  const [obituaryUrl, setObituaryUrl] = useState('');
+  const [memorialUrl, setMemorialUrl] = useState('');
+  const [cardFieldsUpdatedAt, setCardFieldsUpdatedAt] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [isClosed, setIsClosed] = useState(false);
+  const [closedAt, setClosedAt] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewNote, setPreviewNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmMemorial, setConfirmMemorial] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [memorial, setMemorial] = useState(true);
-  const [linking, setLinking] = useState<'idle' | 'making' | 'picker-loading' | 'picker' | 'picker-empty' | 'linking'>('idle');
+  const [linking, setLinking] = useState<Linking>('idle');
+  const [candidates, setCandidates] = useState<{ id: string; deceasedName: string; createdAt: string }[]>([]);
+  const [choice, setChoice] = useState('');
+  const [memErr, setMemErr] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<{ text: string; kind: 'ok' | 'err'; showLink?: boolean } | null>(null);
   const [closing, setClosing] = useState(false);
-  const [closed, setClosed] = useState(false);
-  const [saveBusy, setSaveBusy] = useState(false);
-  const [editFail, setEditFail] = useState(false);
+  const [closeErr, setCloseErr] = useState<string | null>(null);
 
-  const MADE = ['manage', 'closed', 'edited', 'nomemorial', 'shared-fail', 'close-fail', 'edit-fail', 'copy-fail', 'mem-fail', 'memlist-fail', 'memlist-empty'];
-  const made = MADE.includes(demo);
-  const [memErr, setMemErr] = useState<string | null>(null);
-  const isClosed = demo === 'closed' || closed;
-  const hasMemorial = memorial;
+  const made = !!ref;
+  const hasMemorial = !!memorialUrl;
 
-  // 관리 화면의 카드는 예시 값, 만들기 화면의 카드는 입력한 값 (07-03 §6.2)
-  const card = made
-    ? { deceasedName: '홍길동', funeralHall: '서울 평안 장례식장', mourningRoom: '201호', funeralAt: '2026-10-18T09:00', cardFieldsUpdatedAt: null as string | null }
-    : { deceasedName: deceased, funeralHall: hall, mourningRoom: room, funeralAt, cardFieldsUpdatedAt: null as string | null };
-  const cardTitle = deceased.trim() || made ? formatObituaryCardTitle(card) : '[부고] 故 ○○○ 님';
-  const cardDesc = formatObituaryCardDescription(card) || '빈소·발인 정보를 입력하면 여기에 표시됩니다.';
+  // 클릭 핸들러 안에서 동기 호출해야 팝업 차단을 피한다(§7) — 그래서 SDK 로드는 들어올 때 미리 시작
+  useEffect(() => {
+    ensureKakaoShareReady();
+  }, []);
 
-  // 미리보기: 관리 화면은 서버 값이 없어서, 수정 창을 처음 열 때 예시 값을 채운다
-  const openEdit = () => {
-    if (!deceased) {
-      setDeceased('홍길동');
-      setChief('홍상주');
-      setRelation('장남');
-      setHall('서울 평안 장례식장');
-      setFuneralAt('2026-10-18T09:00');
-      setPhoneNo('010-1234-5678');
+  // 새 부고장을 쓸 수 있게 칸을 전부 비운다(종료된 뒤에도 새로 하나 더 쓸 방법이 있어야 한다 — 2026-09-07 사용자 지시)
+  const startNew = () => {
+    startedNew.current = true;
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // 저장 불가 환경 — 힌트일 뿐이다
     }
-    setEditFail(false);
-    setEditOpen(true);
+    setRef(null);
+    setMore(false);
+    setDeceased(''); setChief(''); setRelation(''); setHall(''); setFuneralAt(''); setPhoneNo('');
+    setAccount(false); setBank(''); setHolder(''); setAccountNo('');
+    setDeathDate(''); setRoom(''); setHallAddr(''); setCoffinAt(''); setBurial(''); setMourners([]);
+    setFalseAgree(false); setReshare(false); setWithMemorial(false);
+    setObituaryUrl(''); setMemorialUrl(''); setCardFieldsUpdatedAt(null); setUpdatedAt(null);
+    setIsClosed(false); setClosedAt(null);
+    setErrors({}); setSummary(false); setSubmitErr(null); setCopyNote(null); setMemErr(null); setCloseErr(null); setLinking('idle');
+    if (searchParams.toString()) setSearchParams({}, { replace: true });
   };
+
+  // 어느 부고장을 열지: ?new=1 → 빈 만들기 · ?slug= → 그것 · 없으면 계정 기준 목록에서 진행 중 → 최근 일주일 안에 종료된 것 → 없으면 빈 만들기.
+  // slug는 "무엇을 열지" 힌트일 뿐 권한 신호가 아니다 — 남의 것이면 서버가 isOwner:false로 돌려주고 칸을 채우지 않는다(§5.3-2).
+  useEffect(() => {
+    setLoadFailed(false);
+    if (searchParams.get('new')) {
+      startNew();
+      setLoading(false);
+      return;
+    }
+    const querySlug = searchParams.get('slug');
+    if (!querySlug && startedNew.current) {
+      setLoading(false);
+      return;
+    }
+    if (querySlug) startedNew.current = false;
+
+    let dead = false;
+    const done = () => !dead && setLoading(false);
+
+    const loadBySlug = (slug: string) =>
+      apiFetch<any>(`/api/obituaries/${slug}`, 'USER')
+        .then((o) => {
+          if (dead || !o.isOwner) return;
+          const next: Ref = { id: o.obituaryId, slug, memorialSlug: o.memorialSlug };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ obituaryId: next.id, obituarySlug: slug, memorialSlug: next.memorialSlug }));
+          } catch {
+            // 힌트일 뿐이다
+          }
+          setRef(next);
+          setDeceased(o.deceasedName || '');
+          setDeathDate(o.deceasedDeathDate ? String(o.deceasedDeathDate).slice(0, 16) : '');
+          setHall(o.funeralHall || '');
+          setHallAddr(o.funeralHallAddr || '');
+          setRoom(o.mourningRoom || '');
+          setCoffinAt(o.coffinAt ? String(o.coffinAt).slice(0, 16) : '');
+          setFuneralAt(o.funeralAt ? String(o.funeralAt).slice(0, 16) : '');
+          setBurial(o.burialSite || '');
+          setPhoneNo(o.contactPhone || '');
+          if (o.account) {
+            setAccount(true);
+            setBank(o.account.bankName || '');
+            setAccountNo(o.account.accountNumber || '');
+            setHolder(o.account.holder || '');
+          }
+          const list: any[] = Array.isArray(o.mourners) ? o.mourners : [];
+          const head = list.find((m) => m.isChief);
+          if (head) {
+            setChief(head.name || '');
+            setRelation(head.relationship || '');
+          }
+          setMourners(list.filter((m) => !m.isChief).map((m) => ({ name: m.name || '', relationship: m.relationship || '' })));
+          setCardFieldsUpdatedAt(o.cardFieldsUpdatedAt || null);
+          setUpdatedAt(o.updatedAt || null);
+          setIsClosed(!!o.isClosed);
+          setClosedAt(o.closedAt || null);
+          setObituaryUrl(`${window.location.origin}/o/${slug}`);
+          setMemorialUrl(o.memorialSlug ? `${window.location.origin}/m/${o.memorialSlug}` : '');
+          // 개설 때 이미 한 동의는 수정에서 다시 받지 않는다
+          setFalseAgree(true);
+          setReshare(true);
+        })
+        .catch((e) => {
+          if (dead) return;
+          // 실제로 없어진 경우만 정리하고 빈 만들기로 둔다. 서버에 닿지 못한 것은 불러오기 실패다.
+          if (e instanceof ApiError && e.status === 404) {
+            try {
+              localStorage.removeItem(STORAGE_KEY);
+            } catch {
+              // 힌트일 뿐이다
+            }
+          } else setLoadFailed(true);
+        })
+        .finally(done);
+
+    if (querySlug) {
+      loadBySlug(querySlug);
+    } else {
+      apiFetch<{ slug: string; isClosed: boolean; closedAt: string | null }[]>('/api/me/obituaries', 'USER')
+        .then((list) => {
+          if (dead) return;
+          const active = Array.isArray(list) ? list.find((o) => !o.isClosed) : undefined;
+          const recent = Array.isArray(list)
+            ? list
+                .filter((o) => o.isClosed && o.closedAt && Date.now() - new Date(o.closedAt).getTime() <= SEVEN_DAYS_MS)
+                .sort((a, b) => new Date(b.closedAt as string).getTime() - new Date(a.closedAt as string).getTime())[0]
+            : undefined;
+          const target = active ?? recent;
+          if (target) return loadBySlug(target.slug);
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            // 힌트일 뿐이다
+          }
+          done();
+        })
+        .catch(() => {
+          if (dead) return;
+          setLoadFailed(true);
+          done();
+        });
+    }
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, tick]);
+
+  const card = { deceasedName: deceased, funeralHall: hall, mourningRoom: room, funeralAt, cardFieldsUpdatedAt };
+  const cardTitle = deceased.trim() ? formatObituaryCardTitle(card) : '[부고] 故 ○○○ 님';
+  const cardDesc = formatObituaryCardDescription(card) || '빈소·발인 정보를 입력하면 여기에 표시됩니다.';
 
   const clear = (k: FieldKey) => setErrors((e) => ({ ...e, [k]: undefined }));
 
+  // 만들기(POST)와 수정(PATCH)이 같은 검사·같은 본문이다. 동의 2건은 만들 때만 받는다.
   const submit = async () => {
     const e: Partial<Record<FieldKey, string>> = {};
     if (!deceased.trim()) e.deceased = '고인 성함을 입력해 주세요.';
@@ -148,80 +299,219 @@ export function ObituaryPage() {
       if (!holder.trim()) e.holder = '예금주를 입력해 주세요.';
       if (!accountNo.trim()) e.accountNo = '계좌번호를 입력해 주세요.';
     }
-    if (!falseAgree) e.falseReport = '확인이 필요한 항목입니다.';
-    if (!reshare) e.reshared = '확인이 필요한 항목입니다.';
+    if (!ref) {
+      if (!falseAgree) e.falseReport = '확인이 필요한 항목입니다.';
+      if (!reshare) e.reshared = '확인이 필요한 항목입니다.';
+    }
     const n = Object.keys(e).length;
     setErrors(e);
     setSummary(n > 0);
     if (n > 0) return;
+
     setBusy(true);
-    await sleep(900);
-    setBusy(false);
-    setMemorial(withMemorial);
-    setDemo('manage');
+    setSubmitErr(null);
+    setCopyNote(null);
+    const payload = {
+      deceasedName: deceased.trim(),
+      deathDate: deathDate || undefined,
+      chiefMournerName: chief.trim(),
+      chiefMournerRelationship: relation.trim() || undefined,
+      mourners: mourners.filter((m) => m.name.trim()).map((m) => ({ name: m.name.trim(), relationship: m.relationship.trim() || undefined })),
+      funeralHall: hall.trim(),
+      funeralHallAddr: hallAddr.trim() || undefined,
+      mourningRoom: room.trim() || undefined,
+      coffinAt: coffinAt || undefined,
+      funeralAt,
+      burialSite: burial.trim() || undefined,
+      contactPhone: phoneNo.trim() || undefined,
+      accountEnabled: account,
+      accountBankName: account ? bank.trim() : undefined,
+      accountNumber: account ? accountNo.trim() : undefined,
+      accountHolder: account ? holder.trim() : undefined,
+      falseReportAgreed: falseAgree,
+      resharedNoticeAck: reshare,
+      // 개설에서만 뜻이 있다 — 뒤늦게 추모관을 잇는 건 공유 패널의 버튼(handleMakeMemorial)이 한다
+      ...(ref ? {} : { createMemorial: withMemorial }),
+    };
+    try {
+      if (!ref) {
+        const data = await apiFetch<any>('/api/obituaries', 'USER', { method: 'POST', body: JSON.stringify(payload) });
+        const next: Ref = { id: data.obituaryId, slug: data.obituarySlug, memorialSlug: data.memorialSlug ?? null };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ obituaryId: next.id, obituarySlug: next.slug, memorialSlug: next.memorialSlug }));
+        } catch {
+          // 힌트일 뿐이다
+        }
+        startedNew.current = false;
+        setRef(next);
+        setObituaryUrl(data.obituaryUrl);
+        setMemorialUrl(data.memorialUrl || '');
+        setCardFieldsUpdatedAt(null);
+        setUpdatedAt(new Date().toISOString());
+        setIsClosed(false);
+        setClosedAt(null);
+      } else {
+        // §5.3-2 — localStorage가 아니라 서버가 확인해준 id로 수정한다
+        const data = await apiFetch<any>(`/api/obituaries/${ref.id}`, 'USER', { method: 'PATCH', body: JSON.stringify(payload) });
+        setUpdatedAt(data.updatedAt);
+        if (data.cardFieldsChanged) setCardFieldsUpdatedAt(data.cardFieldsUpdatedAt);
+        setEditOpen(false);
+      }
+    } catch (err) {
+      setSubmitErr(err instanceof ApiError ? err.message : '서버와 통신 중 오류가 발생했습니다.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const bar = <DemoBar value={demo} options={DEMOS} onChange={(v) => {
-    setDemo(v);
-    setClosed(false);
-    setCopyNote(
-      v === 'shared-fail'
-        ? { text: '공유에 실패했습니다. 아래 링크를 직접 복사해 주세요.', kind: 'err', showLink: true }
-        : v === 'copy-fail'
-          ? { text: '복사에 실패했습니다. 링크를 직접 선택해 복사해 주세요.', kind: 'err', showLink: true }
-          : null,
-    );
-    setLinking('idle');
+  /** 만들기·잇기 둘 다 응답에 memorialUrl·memorialSlug가 실려 온다 — 화면 상태와 로컬 힌트에 같이 반영 */
+  const applyLinked = (data: { memorialUrl?: string; memorialSlug?: string }) => {
+    if (!data.memorialUrl) return;
+    setMemorialUrl(data.memorialUrl);
+    setRef((prev) => (prev ? { ...prev, memorialSlug: data.memorialSlug ?? null } : prev));
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...JSON.parse(raw), memorialSlug: data.memorialSlug }));
+    } catch {
+      // 힌트일 뿐이다
+    }
+  };
+
+  // 사후 연결(00-13 §4.5-4-2 ㉮) — 추모관 만들기. 다른 칸은 건드리지 않게 최소 본문만 보낸다.
+  const handleMakeMemorial = async () => {
+    if (!ref) return;
+    setConfirmMemorial(false);
     setMemErr(null);
-    setMemorial(!['nomemorial', 'mem-fail', 'memlist-fail', 'memlist-empty'].includes(v));
-    setEditFail(false);
-  }} />;
+    setLinking('making');
+    try {
+      const data = await apiFetch<any>(`/api/obituaries/${ref.id}`, 'USER', { method: 'PATCH', body: JSON.stringify({ createMemorial: true, falseReportAgreed: true }) });
+      applyLinked(data);
+    } catch (e) {
+      setMemErr(e instanceof ApiError ? e.message : '추모관 연결 중 오류가 발생했습니다.');
+    } finally {
+      setLinking('idle');
+    }
+  };
 
-  const title = made ? '부고장 관리' : '모바일 부고장 작성';
-  const desc = made
-    ? '입력한 내용은 즉시 부고장 페이지에 반영됩니다. 빈소·발인 등이 바뀌면 아래에서 고쳐주세요.'
-    : '고인 성함, 상주, 빈소, 발인 일시만 입력하면 3분 안에 부고장을 만들 수 있습니다.';
+  // 따로 만든 추모관 잇기(00-13 §4.5-4-2 ㉮) — 내 추모관 중 다른 부고장에 이어지지 않은 것(서버가 같은 조건으로 다시 검사한다)
+  const openPicker = async () => {
+    setMemErr(null);
+    setLinking('picker-loading');
+    try {
+      const list = await apiFetch<any[]>('/api/me/memorials', 'USER');
+      const free = list.filter((m) => !m.obituaryId && !m.closedAt && !m.hiddenAt);
+      setCandidates(free);
+      setChoice(free[0]?.id ?? '');
+      setLinking(free.length === 0 ? 'picker-empty' : 'picker');
+    } catch (e) {
+      setMemErr(e instanceof ApiError ? e.message : '추모관 목록을 불러오지 못했습니다.');
+      setLinking('idle');
+    }
+  };
+  const handleLink = async () => {
+    if (!ref || !choice) return;
+    setMemErr(null);
+    setLinking('linking');
+    try {
+      const data = await apiFetch<any>(`/api/obituaries/${ref.id}`, 'USER', { method: 'PATCH', body: JSON.stringify({ memorialId: choice }) });
+      applyLinked(data);
+      setLinking('idle');
+    } catch (e) {
+      setMemErr(e instanceof ApiError ? e.message : '추모관 연결 중 오류가 발생했습니다.');
+      setLinking('picker');
+    }
+  };
 
-  if (demo === 'login') {
-    return (
-      <div className="rd-container rd-screen">
-        <RdPageHead title="모바일 부고장 작성" desc="고인 성함, 상주, 빈소, 발인 일시만 입력하면 3분 안에 부고장을 만들 수 있습니다." />
-        <div className="rd-af-gatebox"><RdLoginGate screenName="모바일 부고장 작성" contained /></div>
-        {bar}
-      </div>
+  // 공유 폴백 사다리(§7): 1순위 카카오톡 → 2순위 웹 공유 → 3순위 링크 복사. 하나라도 되면 공유 집계(§9 9-1)를 부른다.
+  const handleShare = async () => {
+    if (!obituaryUrl || !ref) return;
+    setCopyNote(null);
+    const params = { title: cardTitle, description: cardDesc, imageUrl: OBITUARY_CARD_IMAGE_URL, url: obituaryUrl, buttonLabel: '부고 보기' };
+    if (shareViaKakao(params)) {
+      reportObituaryShare(ref.slug);
+      return;
+    }
+    if (await shareViaWebShareApi(params)) {
+      reportObituaryShare(ref.slug);
+      return;
+    }
+    const copied = await copyObituaryLink(obituaryUrl);
+    if (copied) reportObituaryShare(ref.slug);
+    setCopyNote(
+      copied
+        ? { text: '카카오톡 공유를 열 수 없어 링크를 복사했습니다. 대화방에 붙여넣어 전달해 주세요.', kind: 'ok' }
+        : { text: '공유에 실패했습니다. 아래 링크를 직접 복사해 주세요.', kind: 'err', showLink: true },
     );
-  }
-  if (demo === 'loading') {
-    return (
-      <div className="rd-container rd-screen">
-        <div className="rd-af-skel" role="status" aria-busy="true" aria-label="불러오는 중">
-          <div className="rd-af-skel__bar rd-af-skel__bar--title" />
-          <div className="rd-af-skel__bar rd-af-skel__bar--sub" />
-          <div className="rd-af-skel__grid">
-            <div className="rd-af-skel__stage"><div className="rd-af-skel__card" /></div>
-            <div className="rd-af-skel__panel"><div className="rd-af-skel__bar" /><div className="rd-af-skel__line" /><div className="rd-af-skel__line" /><div className="rd-af-skel__line" /></div>
-          </div>
-        </div>
-        {bar}
-      </div>
-    );
-  }
-  if (demo === 'loadfail') {
+  };
+  const handleCopy = async () => {
+    if (!obituaryUrl) return;
+    const ok = await copyObituaryLink(obituaryUrl);
+    setCopyNote(ok ? { text: '링크가 복사되었습니다.', kind: 'ok' } : { text: '복사에 실패했습니다. 링크를 직접 선택해 복사해 주세요.', kind: 'err', showLink: true });
+  };
+
+  // §6.2-3·§9 #9 — 연락처·계좌 노출을 실제로 막는 유일한 완화책. 되돌릴 수 없다.
+  // §5.3-2 — 서버가 준 id로 종료한다. 그래야 기기를 바꿔도 종료라는 유일한 회수 수단이 살아 있다.
+  const handleClose = async () => {
+    if (!ref || isClosed) return;
+    setClosing(true);
+    setCloseErr(null);
+    try {
+      const data = await apiFetch<{ closedAt: string }>(`/api/obituaries/${ref.id}/close`, 'USER', { method: 'PATCH' });
+      setIsClosed(true);
+      setClosedAt(data.closedAt);
+      setConfirmClose(false);
+    } catch (e) {
+      setConfirmClose(false);
+      setCloseErr(e instanceof ApiError ? e.message : '서버와 통신 중 오류가 발생했습니다.');
+    } finally {
+      setClosing(false);
+    }
+  };
+
+  // 07-03 §6.4 ⓑ — 폼 값 → 조문객 화면 값. 미리보기 창 한 곳에서만 쓴다(조회수 오염 0)
+  const previewData = (): ExObituary => ({
+    deceasedName: deceased,
+    deceasedDeathDate: deathDate || null,
+    funeralHall: hall || null,
+    funeralHallAddr: hallAddr || null,
+    mourningRoom: room || null,
+    coffinAt: coffinAt || null,
+    funeralAt,
+    burialSite: burial || null,
+    mourners: [
+      ...(chief.trim() ? [{ name: chief, relationship: relation, isChief: true }] : []),
+      ...mourners.filter((m) => m.name.trim()).map((m) => ({ ...m, isChief: false })),
+    ],
+    contactPhone: phoneNo || undefined,
+    memorialSlug: ref?.memorialSlug ?? null,
+    updatedAt: updatedAt ?? new Date().toISOString(),
+    account: account ? { bankName: bank || null, accountNumber: accountNo || null, holder: holder || null } : undefined,
+  });
+
+  const copyPreview = async () => {
+    const ok = await copyObituaryLink(obituaryUrl);
+    setPreviewNote(ok ? { ok: true, text: '링크가 복사되었습니다.' } : { ok: false, text: '복사에 실패했습니다. 주소창의 링크를 직접 복사해 주세요.' });
+  };
+
+  if (loading) return <Skeleton />;
+  if (loadFailed) {
     return (
       <div className="rd-container rd-screen">
         <RdState kind="error" title="화면을 불러오지 못했습니다" desc="잠시 뒤 다시 열어 주세요. 계속되면 카카오톡으로 알려 주세요.">
-          <RdButton kind="secondary" place="row">홈으로</RdButton>
-          <RdButton place="row" onClick={() => setDemo('make')}>새로 고침</RdButton>
+          <RdButton kind="secondary" place="row" onClick={() => navigate('/preview/landing')}>홈으로</RdButton>
+          <RdButton place="row" onClick={() => { setLoading(true); setTick((t) => t + 1); }}>새로 고침</RdButton>
         </RdState>
-        {bar}
       </div>
     );
   }
+
+  const title = made ? '부고장 관리' : TITLE_MAKE;
+  const desc = made ? '입력한 내용은 즉시 부고장 페이지에 반영됩니다. 빈소·발인 등이 바뀌면 아래에서 고쳐주세요.' : DESC_MAKE;
 
   const kakaoCard = (
     <div className="rd-af-kcard">
       {made && !isClosed && (
-        <button type="button" className="rd-af-kcard__edit" aria-label="부고장 정보 수정" onClick={openEdit}>
+        <button type="button" className="rd-af-kcard__edit" aria-label="부고장 정보 수정" onClick={() => { setSubmitErr(null); setSummary(false); setEditOpen(true); }}>
           <IconPencil size={16} />
           <span>수정하기</span>
         </button>
@@ -327,6 +617,7 @@ export function ObituaryPage() {
 
   // ───── 만들기 ─────
   if (!made) {
+    const errCount = summary ? Object.values(errors).filter(Boolean).length : 0;
     return (
       <div className="rd-container rd-screen">
         <RdPageHead title={title} desc={desc} />
@@ -347,11 +638,13 @@ export function ObituaryPage() {
               <AgreeRow id="ob-reshare" kind="req" checked={reshare} error={errors.reshared} onChange={(v) => { setReshare(v); if (v) clear('reshared'); }}>
                 이 부고장을 전달받은 분이 다시 다른 곳에 공유할 수 있다는 점을 확인했습니다.
               </AgreeRow>
+              {/* 부고장 개설이 추모관을 자동으로 만들지 않는다(09-07) — 켠 때만 함께 만든다. 나중에는 관리 화면의 [추모관 만들기]로 */}
               <AgreeRow id="ob-memorial" kind="opt" checked={withMemorial} onChange={setWithMemorial}>
                 추모관도 함께 만들기, 헌화·방명록 공간 (나중에 따로 만들 수 있습니다.)
               </AgreeRow>
             </section>
-            <RdSaveBar errorCount={summary ? Object.values(errors).filter(Boolean).length : 0}>
+            {submitErr && <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{submitErr}</span></p>}
+            <RdSaveBar errorCount={errCount}>
               <RdButton place="bar" busy={busy} busyText="처리 중…" onClick={submit}>부고장 만들기</RdButton>
             </RdSaveBar>
           </form>
@@ -362,100 +655,82 @@ export function ObituaryPage() {
             </aside>
           )}
         </div>
-        {bar}
       </div>
     );
   }
 
   // ───── 관리 ─────
-  const shareDesc = copyNote;
-  const doCopy = () => setCopyNote({ text: '링크가 복사되었습니다.', kind: 'ok' });
-  const memorialControls = (() => {
-    if (hasMemorial) {
-      return <RdTextLink href="#" onClick={(e) => e.preventDefault()}>{isClosed ? '연결된 추모관은 계속 열람할 수 있습니다' : '연결된 추모관 미리 보기'}</RdTextLink>;
-    }
-    return (
-      <div className="rd-af-memctl">
-        <RdButton kind="secondary" busy={linking === 'making'} busyText="만드는 중..." onClick={() => setConfirmMemorial(true)} disabled={linking !== 'idle' && linking !== 'making'}>추모관 만들기</RdButton>
-        {linking === 'idle' && (
-          <RdButton
-            kind="secondary"
-            onClick={async () => {
-              setMemErr(null);
-              setLinking('picker-loading');
-              await sleep(600);
-              if (demo === 'memlist-fail') {
-                setMemErr('추모관 목록을 불러오지 못했습니다.');
-                setLinking('idle');
-              } else setLinking(demo === 'memlist-empty' ? 'picker-empty' : 'picker');
-            }}
-          >
-            내 추모관 잇기
-          </RdButton>
-        )}
-        {memErr && <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{memErr}</span></p>}
-        {linking === 'picker-loading' && <p className="rd-af-memctl__note" role="status">불러오는 중...</p>}
-        {(linking === 'picker' || linking === 'linking') && (
-          <div className="rd-af-pick">
-            <RdField label="이을 추모관">
-              {(p) => (
-                <RdSelect {...p}>
-                  <option>홍길동 · 2026. 10. 15. 개설</option>
-                </RdSelect>
-              )}
-            </RdField>
-            <div className="rd-af-pick__btns">
-              <RdButton kind="secondary" place="row" disabled={linking === 'linking'} onClick={() => setLinking('idle')}>취소</RdButton>
-              <RdButton place="row" busy={linking === 'linking'} busyText="잇는 중..." onClick={async () => { setLinking('linking'); await sleep(800); setMemorial(true); setLinking('idle'); }}>잇기</RdButton>
-            </div>
+  const memorialControls = hasMemorial ? (
+    <RdTextLink external href={memorialUrl}>{isClosed ? '연결된 추모관은 계속 열람할 수 있습니다' : '연결된 추모관 미리 보기'}</RdTextLink>
+  ) : (
+    <div className="rd-af-memctl">
+      <RdButton kind="secondary" busy={linking === 'making'} busyText="만드는 중..." onClick={() => setConfirmMemorial(true)} disabled={linking !== 'idle' && linking !== 'making'}>추모관 만들기</RdButton>
+      {linking === 'idle' && <RdButton kind="secondary" onClick={openPicker}>내 추모관 잇기</RdButton>}
+      {memErr && <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{memErr}</span></p>}
+      {linking === 'picker-loading' && <p className="rd-af-memctl__note" role="status">불러오는 중...</p>}
+      {(linking === 'picker' || linking === 'linking') && (
+        <div className="rd-af-pick">
+          <RdField label="이을 추모관">
+            {(p) => (
+              <RdSelect {...p} value={choice} disabled={linking === 'linking'} onChange={(e) => setChoice(e.target.value)}>
+                {candidates.map((m) => (
+                  <option key={m.id} value={m.id}>{m.deceasedName} · {formatKST(m.createdAt)} 개설</option>
+                ))}
+              </RdSelect>
+            )}
+          </RdField>
+          <div className="rd-af-pick__btns">
+            <RdButton kind="secondary" place="row" disabled={linking === 'linking'} onClick={() => setLinking('idle')}>취소</RdButton>
+            <RdButton place="row" busy={linking === 'linking'} busyText="잇는 중..." disabled={!choice} onClick={handleLink}>잇기</RdButton>
           </div>
-        )}
-        {linking === 'picker-empty' && (
-          <p className="rd-af-memctl__note">이을 수 있는 추모관이 없습니다. 다른 부고장에 이어졌거나 닫힌 추모관은 목록에 나오지 않습니다.</p>
-        )}
-      </div>
-    );
-  })();
+        </div>
+      )}
+      {linking === 'picker-empty' && (
+        <p className="rd-af-memctl__note">이을 수 있는 추모관이 없습니다. 다른 부고장에 이어졌거나 닫힌 추모관은 목록에 나오지 않습니다.</p>
+      )}
+    </div>
+  );
 
   const sharePanel = isClosed ? (
     <div className="rd-af-share">
       <div className="rd-af-closednote">
         <p>종료된 부고장입니다. 조문객은 더 이상 이 링크로 볼 수 없습니다</p>
-        <p>(2026. 10. 16. 오후 4:10 종료).</p>
+        <p>{closedAt ? `(${formatKST(closedAt)} 종료).` : '(발인 3일 경과로 자동 종료).'}</p>
       </div>
-      <RdButton onClick={() => { setClosed(false); setDemo('make'); }}>+ 새 부고장 작성하기</RdButton>
+      <RdButton onClick={startNew}>+ 새 부고장 작성하기</RdButton>
       <div className="rd-af-share__rule">{memorialControls}</div>
     </div>
   ) : (
     <div className="rd-af-share">
-      {demo === 'edited' && (
+      {cardFieldsUpdatedAt && (
         <div className="rd-af-warnbox" role="alert"><IconWarn size={20} /><b>이미 보낸 카드에는 반영되지 않습니다. 아래 버튼으로 다시 공유해 주세요.</b></div>
       )}
       <h3 className="rd-af-share__title">부고장 공유</h3>
-      <RdButton kind="secondary" className="rd-af-kakao" onClick={() => setCopyNote({ text: '카카오톡 공유를 열 수 없어 링크를 복사했습니다. 대화방에 붙여넣어 전달해 주세요.', kind: 'ok' })}>
+      <RdButton kind="secondary" className="rd-af-kakao" onClick={handleShare}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="#191919" aria-hidden="true"><path d="M12 3.5c-5.2 0-9.5 3.3-9.5 7.5 0 2.7 1.8 5.1 4.5 6.4l-1 3.6c-.1.3.3.6.6.4l4.3-2.9c.4 0 .7.1 1.1.1 5.2 0 9.5-3.3 9.5-7.5S17.2 3.5 12 3.5z" /></svg>
         카카오톡으로 부고 알리기
       </RdButton>
-      <RdButton kind="secondary" onClick={() => setPreviewOpen(true)}>조문객 화면 미리보기</RdButton>
+      <RdButton kind="secondary" onClick={() => { setPreviewNote(null); setPreviewOpen(true); }}>조문객 화면 미리보기</RdButton>
       <div className="rd-af-share__two">
-        <RdButton kind="secondary" onClick={doCopy}>링크 복사</RdButton>
-        {phone && <RdButton kind="secondary">문자로 보내기</RdButton>}
+        <RdButton kind="secondary" onClick={handleCopy}>링크 복사</RdButton>
+        {/* 문자 보내기는 휴대폰 문자 앱이 있어야 열린다 — 데스크톱에서는 두지 않는다(§7) */}
+        {phone && (
+          <a className="rd-btn rd-btn--secondary" href={buildObituarySmsHref(obituaryUrl, deceased)}>문자로 보내기</a>
+        )}
       </div>
-      {shareDesc && (
-        shareDesc.kind === 'err' ? (
-          <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{shareDesc.text}</span></p>
+      {copyNote && (
+        copyNote.kind === 'err' ? (
+          <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{copyNote.text}</span></p>
         ) : (
-          <p className="rd-af-share__note" role="status">{shareDesc.text}</p>
+          <p className="rd-af-share__note" role="status">{copyNote.text}</p>
         )
       )}
-      {shareDesc?.showLink && <RdInput aria-label="부고장 링크" readOnly value={EXAMPLE_URL} />}
+      {copyNote?.showLink && <RdInput aria-label="부고장 링크" readOnly value={obituaryUrl} />}
       <div className="rd-af-share__rule">{memorialControls}</div>
-      <p className="rd-af-share__time">최종 수정: 2026. 10. 16. 오후 3:40</p>
+      {updatedAt && <p className="rd-af-share__time">최종 수정: {formatKST(updatedAt)}</p>}
       <div className="rd-af-share__close">
         <RdButton busy={closing} busyText="종료 중..." onClick={() => setConfirmClose(true)}>부고장 종료</RdButton>
-        {demo === 'close-fail' && (
-          <p className="rd-field__error" role="alert"><IconErrorCircle /><span>서버와 통신 중 오류가 발생했습니다.</span></p>
-        )}
+        {closeErr && <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{closeErr}</span></p>}
         <p className="rd-af-share__time">종료하지 않아도 발인 3일 후 자동으로 종료됩니다.</p>
       </div>
     </div>
@@ -471,7 +746,6 @@ export function ObituaryPage() {
         </div>
         {sharePanel}
       </div>
-      {bar}
 
       {editOpen && (
         <RdDialog
@@ -482,29 +756,17 @@ export function ObituaryPage() {
           onClose={() => setEditOpen(false)}
           footer={
             <>
-              <RdButton kind="secondary" place="dialog" disabled={saveBusy} onClick={() => setEditOpen(false)}>취소</RdButton>
-              <RdButton
-                place="dialog"
-                busy={saveBusy}
-                busyText="저장 중…"
-                onClick={async () => {
-                  setSaveBusy(true);
-                  await sleep(800);
-                  setSaveBusy(false);
-                  if (demo === 'edit-fail') setEditFail(true);
-                  else setEditOpen(false);
-                }}
-              >
-                수정 사항 저장
-              </RdButton>
+              <RdButton kind="secondary" place="dialog" disabled={busy} onClick={() => setEditOpen(false)}>취소</RdButton>
+              <RdButton place="dialog" busy={busy} busyText="저장 중…" onClick={submit}>수정 사항 저장</RdButton>
             </>
           }
         >
           <div className="rd-af-editbody">
             {fields}
-            {editFail && (
-              <p className="rd-field__error" role="alert"><IconErrorCircle /><span>서버와 통신 중 오류가 발생했습니다.</span></p>
+            {summary && Object.values(errors).some(Boolean) && (
+              <p className="rd-field__error" role="alert"><IconErrorCircle /><span>확인이 필요한 항목이 {Object.values(errors).filter(Boolean).length}개 있습니다.</span></p>
             )}
+            {submitErr && <p className="rd-field__error" role="alert"><IconErrorCircle /><span>{submitErr}</span></p>}
           </div>
         </RdDialog>
       )}
@@ -518,9 +780,9 @@ export function ObituaryPage() {
           footer={<RdButton kind="secondary" place="dialog" onClick={() => setPreviewOpen(false)}>닫기</RdButton>}
         >
           <p className="rd-dialog__desc">조문객에게 보이는 화면입니다. 수정하면 이 화면은 바로 바뀌지만, 이미 보낸 카카오톡 카드는 바뀌지 않습니다.</p>
-          {/* 묶음 6 — 조문객이 받는 부고장 본문 그대로(링크 복사 없음). 값은 예시이며 10단계 교체 때 이 화면의 입력 값을 넘긴다(07-03 §6.4 ⓑ). */}
+          {/* 서버를 다시 부르지 않고 이미 든 폼 값을 그대로 쓴다(§6.4 ⓑ). 지금 화면처럼 [링크 복사]를 둔다 */}
           <div className="rd-vs-modalframe">
-            <ObituaryBody data={OBIT_FULL} />
+            <ObituaryBody data={previewData()} feedback={previewNote} onCopy={copyPreview} />
           </div>
         </RdDialog>
       )}
@@ -532,35 +794,20 @@ export function ObituaryPage() {
           keepLabel="취소"
           doLabel="확인"
           onKeep={() => setConfirmMemorial(false)}
-          onDo={async () => {
-            setConfirmMemorial(false);
-            setMemErr(null);
-            setLinking('making');
-            await sleep(900);
-            if (demo === 'mem-fail') {
-              setMemErr('추모관 연결 중 오류가 발생했습니다.');
-            } else setMemorial(true);
-            setLinking('idle');
-          }}
+          onDo={handleMakeMemorial}
         />
       )}
 
       {confirmClose && (
         <RdDangerDialog
           title="부고장을 종료하시겠어요?"
-          desc="종료하면 조문객은 더 이상 이 링크로 볼 수 없습니다."
+          desc="종료하면 조문객은 더 이상 이 링크로 볼 수 없습니다. 되돌릴 수 없습니다."
           doLabel="부고장 종료"
           doKind="primary"
           busyText="종료 중..."
           busy={closing}
           onCancel={() => setConfirmClose(false)}
-          onDo={async () => {
-            setClosing(true);
-            await sleep(900);
-            setClosing(false);
-            setConfirmClose(false);
-            setClosed(true);
-          }}
+          onDo={handleClose}
         />
       )}
     </div>

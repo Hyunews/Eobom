@@ -3,10 +3,9 @@ import { GEOLOCATION_FALLBACK, KAKAO_MAP_LOAD_TIMEOUT_MS, KAKAO_MAP_LOAD_POLL_IN
 import { RdDialog } from '../../parts/RdModal';
 import { IconArrowOut, IconPin, IconWarn } from '../../parts/icons';
 
-// 8단계 묶음 5 · 지도 창 — 판 2-10. 지도를 붙이는 방식은 지금 KakaoMapModal.tsx와 같다(SDK 주소·키·타임아웃·폴링 그대로).
+// 지도 창 — 판 2-10. 지도를 붙이는 방식은 지금 KakaoMapModal.tsx와 같다(SDK 주소·키·타임아웃·폴링 그대로).
 // 달라진 것: 화면 문구에서 개발자용 설명(Kakao Maps Live Integration · API 키 안내 · 좌표)을 뺐고(2단계 확정 ③),
 // 로드뷰(보조)를 왼쪽, 길찾기(주)를 오른쪽에 둔다(0단계 창 버튼 규칙).
-// forceState = 미리보기 전용: 지도를 붙이지 않고 "불러오는 중" / "불러오지 못함" 모양만 보인다.
 
 declare global {
   interface Window {
@@ -33,19 +32,17 @@ export function MapDialog({
   facility,
   userLocation,
   distanceKm,
-  forceState,
   onClose,
 }: {
   facility: MapTarget;
   userLocation?: { lat: number; lng: number } | null;
   /** 이미 아는 거리(카드에 보인 값). 없고 userLocation도 없으면 거리 문구를 뺀다 */
   distanceKm?: number | null;
-  forceState?: 'loading' | 'failed';
   onClose: () => void;
 }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(forceState === 'failed');
+  const [failed, setFailed] = useState(false);
 
   const lat = facility.lat || GEOLOCATION_FALLBACK.lat;
   const lng = facility.lng || GEOLOCATION_FALLBACK.lng;
@@ -54,7 +51,6 @@ export function MapDialog({
   const roadUrl = `https://map.kakao.com/link/roadview/${lat},${lng}`;
 
   useEffect(() => {
-    if (forceState) return;
     let cancelled = false;
     let map: any = null;
     setFailed(false);
@@ -118,7 +114,7 @@ export function MapDialog({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [lat, lng, forceState]);
+  }, [lat, lng]);
 
   return (
     <RdDialog

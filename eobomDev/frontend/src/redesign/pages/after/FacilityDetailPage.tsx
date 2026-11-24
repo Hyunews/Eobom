@@ -2,20 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { BACKEND_URL } from '../../../config';
 import { isFilterableTag, TAG_CATALOG } from '../../../components/facility/tagCatalog';
+import { LoginRequired } from '../../auth/LoginRequired';
 import { RdButton } from '../../parts/RdButtons';
-import { DemoBar, type DemoOption } from '../../parts/RdDemo';
 import { RdSaveBar } from '../../parts/RdInputs';
-import { RdAlertDialog, RdLoginGate } from '../../parts/RdModal';
+import { RdAlertDialog } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconChevronLeft, IconMap, IconSend } from '../../parts/icons';
 import { useIsPhone } from '../../useIsPhone';
 import { InquiryDialog } from './InquiryDialog';
 import { MapDialog } from './MapDialog';
-import { DEMO_FACILITIES, DEMO_PUBLIC_DETAIL } from './facilityData';
 import './after.css';
 
-// 8단계 묶음 5 · /preview/facility/:id — 업체 자세히 보기. 2단계 캔버스 판 2-25(제휴) · 2-26(비제휴) · 2-27(상태), 정본 01-01 §5.
-// id가 example-partner / example-public이면 예시 자료를, 그 밖이면 서버 GET /api/facilities/:id/detail(공개 칸만)을 부른다.
+// 업체 자세히 보기(/preview/facility/:id). 2단계 캔버스 판 2-25(제휴) · 2-26(비제휴) · 2-27(상태), 정본 01-01 §5.
+// 서버 GET /api/facilities/:id/detail(공개 칸만). 10-3에서 미리보기 전용 보기 상태 고르기·예시 시설을 걷고 로그인 가림판을 붙였다.
 
 interface Detail {
   id: string;
@@ -38,21 +37,18 @@ type Load = { kind: 'loading' } | { kind: 'ok'; data: Detail } | { kind: 'failed
 const DEFAULT_RELIGION = '전체 종교';
 const DEFAULT_GUESTS = '전체 규모';
 
-const DEMOS: DemoOption[] = [
-  { value: 'auto', label: '주소의 id대로 (example-partner · example-public은 예시, 그 밖은 서버 조회)' },
-  { value: 'partner', label: '제휴 시설 예시' },
-  { value: 'public', label: '비제휴 시설 예시' },
-  { value: 'login', label: '로그인 전', group: '상태' },
-  { value: 'loading', label: '불러오는 중', group: '상태' },
-  { value: 'failed', label: '불러오기 실패', group: '상태' },
-  { value: 'missing', label: '없는 시설', group: '상태' },
-];
-
 export function FacilityDetailPage() {
+  return (
+    <LoginRequired screenName="장사시설 검색">
+      <FacilityDetailBody />
+    </LoginRequired>
+  );
+}
+
+function FacilityDetailBody() {
   const { id = '' } = useParams();
   const fromSearch = (useLocation().state as { distanceKm?: number } | null)?.distanceKm ?? null;
   const phone = useIsPhone();
-  const [demo, setDemo] = useState('auto');
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [tick, setTick] = useState(0);
   const [map, setMap] = useState(false);
@@ -60,14 +56,6 @@ export function FacilityDetailPage() {
   const [noLeads, setNoLeads] = useState(false);
 
   useEffect(() => {
-    if (demo === 'login') return;
-    if (demo === 'loading') return setLoad({ kind: 'loading' });
-    if (demo === 'failed') return setLoad({ kind: 'failed' });
-    if (demo === 'missing') return setLoad({ kind: 'missing' });
-    const wantPartner = demo === 'partner' || (demo === 'auto' && id === 'example-partner');
-    const wantPublic = demo === 'public' || (demo === 'auto' && id === 'example-public');
-    const sample = wantPartner ? DEMO_FACILITIES[0] : wantPublic ? DEMO_PUBLIC_DETAIL : null;
-    if (sample) return setLoad({ kind: 'ok', data: sample });
     let dead = false;
     setLoad({ kind: 'loading' });
     fetch(`${BACKEND_URL}/api/facilities/${encodeURIComponent(id)}/detail`)
@@ -81,24 +69,14 @@ export function FacilityDetailPage() {
     return () => {
       dead = true;
     };
-  }, [demo, id, tick]);
+  }, [id, tick]);
 
-  const bar = <DemoBar value={demo} options={DEMOS} onChange={setDemo} />;
   const back = (
     <Link className="rd-link rd-af-back" to="/preview/facility">
       <IconChevronLeft size={16} />
       <span>검색 결과로</span>
     </Link>
   );
-
-  if (demo === 'login') {
-    return (
-      <div className="rd-container rd-screen">
-        <div className="rd-af-gatebox"><RdLoginGate screenName="장사시설 검색" contained /></div>
-        {bar}
-      </div>
-    );
-  }
 
   if (load.kind !== 'ok') {
     return (
@@ -107,13 +85,12 @@ export function FacilityDetailPage() {
         {load.kind === 'loading' && <p className="rd-lineinfo" role="status">불러오는 중...</p>}
         {load.kind === 'failed' && (
           <RdState kind="offline" title="시설 정보를 불러오지 못했습니다" desc="잠시 후 다시 시도해 주세요.">
-            <RdButton place="row" onClick={() => (demo === 'failed' ? setDemo('auto') : setTick((t) => t + 1))}>다시 시도</RdButton>
+            <RdButton place="row" onClick={() => setTick((t) => t + 1)}>다시 시도</RdButton>
           </RdState>
         )}
         {load.kind === 'missing' && (
           <RdState kind="empty" title="시설을 찾을 수 없습니다" desc="주소를 다시 확인해 주세요." link={<Link className="rd-link" to="/preview/facility"><span>검색 결과로</span></Link>} />
         )}
-        {bar}
       </div>
     );
   }
@@ -202,10 +179,8 @@ export function FacilityDetailPage() {
         </RdSaveBar>
       )}
 
-      {bar}
-
       {map && <MapDialog facility={f} distanceKm={fromSearch} onClose={() => setMap(false)} />}
-      {asking && <InquiryDialog kind="facility" name={f.name} onClose={() => setAsking(false)} />}
+      {asking && <InquiryDialog facilityId={f.id} name={f.name} onClose={() => setAsking(false)} />}
       {noLeads && <RdAlertDialog title="이 시설은 아직 문의를 받지 않습니다." onOk={() => setNoLeads(false)} />}
     </div>
   );

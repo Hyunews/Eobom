@@ -1,19 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import careGuideTasksData from '../../../mockData/careGuideTasks.json';
+import { apiFetch } from '../../../lib/api';
 import { getLegalLink } from '../../../lib/legalLink';
+import { useAuth } from '../../auth/AuthProvider';
 import { RdBadge, RdButton, RdTextLink } from '../../parts/RdButtons';
 import { RdSectionHead } from '../../parts/RdCards';
-import { DemoBar, type DemoOption } from '../../parts/RdDemo';
 import { RdPageHead, RdTabs, RdToc } from '../../parts/RdNav';
 import { RdDeadlineLine } from '../../parts/RdNotices';
-import { RdDialog, RdLoginGate, useRdToast } from '../../parts/RdModal';
+import { RdDialog, RdLoginGate } from '../../parts/RdModal';
 import { IconChevronRight, IconWarn } from '../../parts/icons';
 import { useIsPhone } from '../../useIsPhone';
-import { sleep } from '../prep/prepCommon';
 import './after.css';
 
-// 8단계 묶음 5 · /preview/care-guide — 2단계 캔버스 판 2-1(기본) · 2-2(항목 창) · 2-3(상태).
-// 항목 내용·근거 링크는 지금 코드와 같은 자료(careGuideTasks.json · getLegalLink)를 읽어 쓴다. 서버 없이 움직인다.
+// 10단계 묶음 10-3 · 상중 행정 가이드 — 2단계 캔버스 판 2-1(기본) · 2-2(항목 창) · 2-3(상태).
+// 항목 내용·근거 링크는 지금 코드와 같은 자료(careGuideTasks.json · getLegalLink). 체크 저장은 서버 /api/me/care-guide(회원만).
+// 규칙은 지금 화면(pages/CareGuidePage.tsx)에서 옮겼다. 정본 = 07-04.
 
 interface Task {
   id: number;
@@ -28,7 +30,7 @@ interface Task {
 }
 const TASKS = careGuideTasksData as unknown as Task[];
 
-// 구간 정의 — 지금 CareGuidePage.tsx의 TIME_SECTIONS와 같은 순서·항목(07-04 §4.1). 지금 화면 파일은 고치지 않아 복사해 두었다.
+// 구간 정의 — 지금 CareGuidePage.tsx의 TIME_SECTIONS와 같은 순서·항목(07-04 §4.1). 10-9에서 옛 파일을 지우면 이것 하나만 남는다.
 // 3개월 구간 제목의 대시는 판 2-1 개발자 수정(콜론)을 따른다.
 const SECTIONS: { key: string; label: string; title?: string; ids: number[] }[] = [
   { key: 'funeral', label: '장례 기간 (즉시)', ids: [2, 5, 1, 3, 4, 23] },
@@ -40,20 +42,15 @@ const SECTIONS: { key: string; label: string; title?: string; ids: number[] }[] 
 
 const badgeText = (t: Task) => t.deadlineShort ?? t.deadlineLabel;
 
-const DEMOS: DemoOption[] = [
-  { value: 'member', label: '회원 (기본)' },
-  { value: 'guest', label: '로그인 전 ([전문가 상담]을 누르면 로그인 요구 창)' },
-  { value: 'savefail', label: '체크 저장 실패 (체크하면 되돌리고 알림)' },
-];
-
 export function GuidePage() {
   const phone = useIsPhone();
-  const [demo, setDemo] = useState('member');
+  const navigate = useNavigate();
+  const { currentUser, openLogin, showToast } = useAuth();
+  const isMember = Boolean(currentUser);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
   const [active, setActive] = useState(SECTIONS[0].key);
   const [gate, setGate] = useState(false);
-  const toast = useRdToast();
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const inheritanceRef = useRef<HTMLDivElement | null>(null);
 
@@ -66,7 +63,28 @@ export function GuidePage() {
     [],
   );
 
-  const toggle = async (id: number) => {
+  // 07-04 §3.4 — 회원은 들어올 때 서버 값으로 체크 표시, 비회원·로그아웃은 전부 미체크(화면 상태뿐).
+  // 🔴 §3.4-1 — 어떤 항목을 체크했는지는 로그·에러 리포트에 남기지 않는다: 실패해도 id·목록을 찍지 않는다.
+  useEffect(() => {
+    let cancelled = false;
+    if (!isMember) {
+      setChecked(new Set());
+      return;
+    }
+    apiFetch<{ taskIds: number[] }>('/api/me/care-guide', 'USER')
+      .then((data) => {
+        if (!cancelled) setChecked(new Set(data.taskIds));
+      })
+      .catch(() => {
+        /* 조회 실패 시 미체크로 둔다 — 화면은 그대로 쓸 수 있다 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMember]);
+
+  // 회원: 누를 때마다 저장(체크 = PUT, 해제 = DELETE). 실패하면 화면을 되돌리고 알린다(판 2-3 ③).
+  const toggle = (id: number) => {
     const next = !checked.has(id);
     const apply = (on: boolean) =>
       setChecked((prev) => {
@@ -76,11 +94,11 @@ export function GuidePage() {
         return n;
       });
     apply(next);
-    if (demo === 'savefail') {
-      await sleep(600);
+    if (!isMember) return;
+    apiFetch(`/api/me/care-guide/${id}`, 'USER', { method: next ? 'PUT' : 'DELETE' }).catch(() => {
       apply(!next);
-      toast.show('저장에 실패하였습니다.', 'warn');
-    }
+      showToast('저장에 실패하였습니다.', 'warn');
+    });
   };
 
   // 데스크톱: 스크롤 따라 목차의 현재 구간을 바꾼다. 휴대폰은 탭이 고른 구간 하나만 그리므로 쓰지 않는다.
@@ -105,9 +123,10 @@ export function GuidePage() {
     if (!phone) sectionRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // 전문가 상담은 로그인이 필요한 화면(00-34 §2.2) — 로그인 전에는 이동 대신 로그인 요구 창
   const counsel = () => {
-    if (demo === 'guest') setGate(true);
-    else toast.show('미리보기에서는 상담 화면으로 이동하지 않습니다.');
+    if (!isMember) setGate(true);
+    else navigate('/preview/counseling');
   };
 
   const openTask = TASKS.find((t) => t.id === openId) ?? null;
@@ -199,6 +218,7 @@ export function GuidePage() {
           })}
 
           <p className="rd-af-foot">이 체크리스트는 일반적인 안내이며 개별 사정에 따라 다를 수 있습니다. 정확한 기한 판단은 전문가 상담을 이용하세요.</p>
+          {!isMember && <p className="rd-af-foot">로그인하면 체크한 항목이 저장됩니다.</p>}
         </div>
 
         {!phone && (
@@ -207,8 +227,6 @@ export function GuidePage() {
           </div>
         )}
       </div>
-
-      <DemoBar value={demo} options={DEMOS} onChange={setDemo} />
 
       {openTask && (
         <RdDialog
@@ -244,8 +262,16 @@ export function GuidePage() {
         </RdDialog>
       )}
 
-      {gate && <RdLoginGate screenName="전문가 상담" onLogin={() => setGate(false)} />}
-      {toast.node}
+      {gate && (
+        <RdLoginGate
+          screenName="전문가 상담"
+          onClose={() => setGate(false)}
+          onLogin={() => {
+            setGate(false);
+            openLogin();
+          }}
+        />
+      )}
     </div>
   );
 }
