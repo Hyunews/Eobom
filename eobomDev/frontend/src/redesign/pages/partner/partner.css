@@ -463,16 +463,6 @@
   gap: 8px;
 }
 
-.rd-root .rd-pt-demo {
-  padding: 0 40px 48px;
-  display: flex;
-  justify-content: center;
-}
-
-.rd-root .rd-pt-demo .rd-demo {
-  margin: 0;
-}
-
 /* ───────── 받은 문의 ───────── */
 
 .rd-root .rd-pt-split {
@@ -1199,10 +1189,6 @@
 
   .rd-root .rd-pt-addr {
     flex-direction: column;
-  }
-
-  .rd-root .rd-pt-demo {
-    padding: 0 24px 40px;
   }
 
   /* 받은 문의: 목록 화면 → 상세 화면 */

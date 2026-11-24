@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { RdButton, RdButtonRow } from '../../parts/RdButtons';
-import { DemoBar, sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdField, RdRadioGroup, RdSelect } from '../../parts/RdInputs';
 import { RdDialog, RdAlertDialog } from '../../parts/RdModal';
 import { RdPager } from '../../parts/RdCards';
@@ -9,63 +8,101 @@ import { IconCheck, IconChevronLeft, IconChevronRight, IconClose } from '../../p
 import { useIsPhone } from '../../useIsPhone';
 import { PartnerMain, PartnerShellFor, StatusText } from './partnerCommon';
 import { PartnerTitle } from './PartnerShell';
+import { usePartnerSession } from './PartnerSession';
+import { errText, partnerApi, phoneText } from './partnerApi';
 import {
-  LEADS, LEAD_FILTER, LEAD_STATUS_LABEL, LEAD_STATUS_TONE, LEAD_TOTAL_COUNT, LEAD_TOTAL_PAGES, LEAD_TYPE_LABEL, LOST_REASONS,
-  type LeadItem, type LeadStatus,
+  LEAD_FILTER, LEAD_STATUS_LABEL, LEAD_STATUS_TONE, LEAD_TYPE_LABEL, LOST_REASONS,
+  type LeadItem, type LeadStatus, type LeadType,
 } from './partnerData';
 
 // 8단계 묶음 10 · /preview/partner/inquiries — 받은 문의. 정본: 01-05 §14-4 · §4.3 · 판 6-5.
 // 데스크톱 = 목록 400 + 고른 건의 상세 카드 / 모바일 = 목록 화면 → 상세 화면(위 되돌아가기 "받은 업체 문의"). 줄 안에서 펼치지 않는다.
 // 상세 버튼: 접수·전달됨 = [응답 완료로 표시] / 응답완료 = [무산 처리][성사 처리](보조 왼쪽 · 주 오른쪽, 코드의 성사→무산 순과 반대 — 8단계 #3). 확인 창 없음(2026-10-19 "지금대로").
+// 🔄 10-7: 실서버 연결 — GET /api/partner/leads(상태 고르기 · 쪽 넘김, 쪽당 20 = 지금 BizDashboard 값) · PATCH /api/partner/leads/:leadNo/status(무산은 사유 코드 + 기타 글).
+// 목록을 부르는 순간 서버가 접수를 전달됨으로 바꾼다(01-05 §4.3) — 받은 응답의 상태를 그대로 보인다.
 
-type View = 'ready' | 'empty' | 'loading' | 'loadfail' | 'actionfail';
-const DEMOS: DemoOption[] = [
-  { value: 'ready', label: '기본 (12건, 4줄)' },
-  { value: 'empty', label: '빈 목록' },
-  { value: 'loading', label: '불러오는 중', group: '상태' },
-  { value: 'loadfail', label: '불러오기 실패', group: '상태' },
-  { value: 'actionfail', label: '상태 변경 실패 (알림 창)', group: '상태' },
-];
+const PAGE_SIZE = 20;
+
+type Phase = 'loading' | 'ready' | 'fail';
+
+/** 서버 문의 → 화면 줄. 문의 글은 payload.message(지금 BizDashboard와 같다) */
+const toLead = (l: any): LeadItem => ({
+  leadNo: l.leadNo,
+  type: l.type as LeadType,
+  status: l.status as LeadStatus,
+  facilityName: l.facility?.name ?? '',
+  applicantName: l.applicantName ?? '',
+  applicantPhone: phoneText(l.applicantPhone),
+  message: l.payload?.message || undefined,
+});
 
 /** 응답 전 문의 = 접수·전달됨(아직 [응답 완료로 표시]를 안 누른 것). 메뉴 옆 갈색 숫자와 홈 첫 칸이 같은 뜻 */
 const isWaiting = (s: LeadStatus) => s === 'REQUESTED' || s === 'NOTIFIED';
 
 export function PartnerInquiriesPage() {
   const phone = useIsPhone();
-  const [view, setView] = useState<View>('ready');
-  const [leads, setLeads] = useState<LeadItem[]>(LEADS);
+  const { refreshBadge } = usePartnerSession();
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [rows, setRows] = useState<LeadItem[]>([]);
+  const [count, setCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [filter, setFilter] = useState<'' | LeadStatus>('');
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(LEADS[0].leadNo);
+  const [selected, setSelected] = useState<string | null>(null);
   const [lostFor, setLostFor] = useState<LeadItem | null>(null);
-  const [failOpen, setFailOpen] = useState(false);
+  const [failBox, setFailBox] = useState<{ title: string; desc?: string } | null>(null);
   const [busyNo, setBusyNo] = useState<string | null>(null);
 
-  const rows = useMemo(() => (filter ? leads.filter((l) => l.status === filter) : leads), [leads, filter]);
+  const load = useCallback(async (p: number, f: '' | LeadStatus) => {
+    try {
+      const qs = new URLSearchParams({ page: String(p), pageSize: String(PAGE_SIZE) });
+      if (f) qs.set('status', f);
+      const r = await partnerApi<any[]>(`/api/partner/leads?${qs.toString()}`);
+      setRows(Array.isArray(r.data) ? r.data.map(toLead) : []);
+      setCount(r.count ?? 0);
+      setTotalPages(r.totalPages ?? 1);
+      setPhase('ready');
+      refreshBadge().catch(() => {});
+    } catch (e) {
+      if (!(e as { expired?: boolean }).expired) setPhase('fail');
+    }
+  }, [refreshBadge]);
+
+  useEffect(() => {
+    void load(page, filter);
+  }, [load, page, filter]);
+
   const current = rows.find((l) => l.leadNo === selected) ?? null;
   // 데스크톱은 항상 상세 칸에 한 건이 열려 있다. 모바일은 줄을 눌러야 상세 화면으로 간다.
   const shown = phone ? current : (current ?? rows[0] ?? null);
-  const waiting = leads.filter((l) => isWaiting(l.status)).length;
 
   useEffect(() => {
     if (phone && selected && !rows.some((l) => l.leadNo === selected)) setSelected(null);
   }, [phone, rows, selected]);
 
-  const changeStatus = async (lead: LeadItem, next: LeadStatus) => {
-    if (view === 'actionfail') {
-      setFailOpen(true);
-      return;
-    }
+  // 응답 완료 · 성사 · 무산. 무산은 사유 코드(+ 기타면 글)를 같이 보낸다(01-05 §4.3). 서버가 허용한 전이만 받는다(409면 서버 글을 알림 창에 보인다).
+  const changeStatus = async (lead: LeadItem, next: LeadStatus, lost?: { lostReason: string; note?: string }) => {
     setBusyNo(lead.leadNo);
-    await sleep(500);
-    setLeads((all) => all.map((l) => (l.leadNo === lead.leadNo ? { ...l, status: next } : l)));
-    setBusyNo(null);
+    try {
+      await partnerApi(`/api/partner/leads/${encodeURIComponent(lead.leadNo)}/status`, {
+        method: 'PATCH',
+        body: { status: next, ...(lost ? { lostReason: lost.lostReason, ...(lost.note ? { note: lost.note } : {}) } : {}) },
+      });
+      await load(page, filter);
+    } catch (e) {
+      if (!(e as { expired?: boolean }).expired) {
+        const msg = errText(e, '');
+        setFailBox({ title: '상태 변경에 실패했습니다.', desc: msg && msg !== '상태 변경에 실패했습니다.' ? msg : undefined });
+      }
+    } finally {
+      setBusyNo(null);
+    }
   };
 
   const body: React.ReactNode = (() => {
-    if (view === 'loading') return <p className="rd-pt-line" role="status">불러오는 중…</p>;
-    if (view === 'loadfail') return <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
-    if (view === 'empty' || rows.length === 0) {
+    if (phase === 'loading') return <p className="rd-pt-line" role="status">불러오는 중…</p>;
+    if (phase === 'fail') return <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
+    if (rows.length === 0) {
       return <RdState kind="empty" title="아직 받은 업체 문의가 없습니다." />;
     }
     const detail = shown && (
@@ -145,7 +182,7 @@ export function PartnerInquiriesPage() {
             </li>
           ))}
         </ul>
-        <RdPager page={page} total={LEAD_TOTAL_PAGES} onChange={setPage} />
+        {totalPages > 1 && <RdPager page={page} total={totalPages} onChange={setPage} />}
       </div>
     );
     return phone ? list : (
@@ -156,9 +193,9 @@ export function PartnerInquiriesPage() {
     );
   })();
 
-  const inDetail = phone && shown && view === 'ready';
+  const inDetail = phone && shown && phase === 'ready';
   return (
-    <PartnerShellFor current="inquiries" waiting={waiting}>
+    <PartnerShellFor current="inquiries">
       <PartnerMain>
         {!inDetail && (
           <PartnerTitle
@@ -170,6 +207,7 @@ export function PartnerInquiriesPage() {
                   onChange={(e) => {
                     setFilter(e.target.value as '' | LeadStatus);
                     setPage(1);
+                    setPhase('loading');
                     setSelected(null); // 데스크톱은 새 목록의 첫 건이 상세 칸에 열린다(shown 계산)
                   }}
                 >
@@ -178,31 +216,30 @@ export function PartnerInquiriesPage() {
               </div>
             }
           >
-            받은 업체 문의 <span className="rd-pt-count">총 {view === 'ready' ? LEAD_TOTAL_COUNT : 0}건</span>
+            받은 업체 문의 <span className="rd-pt-count">총 {phase === 'ready' ? count : 0}건</span>
           </PartnerTitle>
         )}
         {body}
-        <DemoBar value={view} options={DEMOS} onChange={(v) => setView(v as View)} />
       </PartnerMain>
 
       {lostFor && (
         <LostDialog
           lead={lostFor}
           onClose={() => setLostFor(null)}
-          onDone={() => {
+          onDone={(lost) => {
             const target = lostFor;
             setLostFor(null);
-            void changeStatus(target, 'LOST');
+            void changeStatus(target, 'LOST', lost);
           }}
         />
       )}
-      {failOpen && <RdAlertDialog title="상태 변경에 실패했습니다." onOk={() => setFailOpen(false)} />}
+      {failBox && <RdAlertDialog title={failBox.title} desc={failBox.desc} onOk={() => setFailBox(null)} />}
     </PartnerShellFor>
   );
 }
 
 /** 무산 처리 창 — 입력 창(00-44 §7-6). 윗글 "#번호 · 시설명" · 제목 "무산 처리" · 사유 고르기 4개(필수) · ④면 글 칸(글 필수) · 주 버튼(위험색 아님). 오류 문구는 구현 때 정한 것. */
-function LostDialog({ lead, onClose, onDone }: { lead: LeadItem; onClose: () => void; onDone: () => void }) {
+function LostDialog({ lead, onClose, onDone }: { lead: LeadItem; onClose: () => void; onDone: (lost: { lostReason: string; note?: string }) => void }) {
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -217,7 +254,7 @@ function LostDialog({ lead, onClose, onDone }: { lead: LeadItem; onClose: () => 
       setNoteError('사유를 입력해야 처리할 수 있습니다.');
       return;
     }
-    onDone();
+    onDone({ lostReason: reason, ...(reason === 'OTHER' ? { note: note.trim() } : {}) });
   };
 
   return (

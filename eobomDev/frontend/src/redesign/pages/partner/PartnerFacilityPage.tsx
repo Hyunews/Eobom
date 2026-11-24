@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CONTACT_EMAIL } from '../../../config';
 import { RdBadge, RdButton, RdButtonRow, RdTextLink } from '../../parts/RdButtons';
-import { DemoBar, sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdCheck, RdField, RdInput, RdSelect, RdTextarea } from '../../parts/RdInputs';
 import { RdNotice } from '../../parts/RdNotices';
 import { RdState } from '../../parts/RdState';
@@ -10,8 +9,9 @@ import { useRdToast } from '../../parts/RdModal';
 import { IconImage } from '../../parts/icons';
 import { PartnerMain, PartnerShellFor } from './partnerCommon';
 import { PartnerTitle } from './PartnerShell';
+import { PartnerApiError, NET_ERROR, partnerApi, phoneText } from './partnerApi';
 import {
-  AMENITIES, INTRO_HIDE_LABEL, INTRO_MAX, MY_FACILITIES, PV_PARTNER, RELIGIONS, blockedIntroMessage,
+  AMENITIES, INTRO_HIDE_LABEL, INTRO_MAX, PV_PARTNER, RELIGIONS, blockedIntroMessage,
   type MyFacility,
 } from './partnerData';
 
@@ -19,17 +19,9 @@ import {
 // 시설이 둘 이상이면 위에 시설 고르기 탭(모바일은 세로로 쌓음) — 한 곳씩 보인다. 시설 카드 안 세 구역:
 //   공공 데이터 기준 정보(보기만) · 고칠 수 있는 정보(소개 글·종교·수용 규모·부대시설, 저장하면 유족 화면에 바로 반영) · 사진(자리만 + "결정 대기").
 // 🔴 가격 글 칸은 만들지 않는다(2026-09-10 지시). 사진 업로드·대표·삭제 버튼 없음(§6.1 주 — 사진 결정 대기).
+// 🔄 10-7: 실서버 연결 — GET /api/partner/facilities · PATCH /api/partner/facilities/:id(칸별 오류는 서버 글을 그 칸 아래에 보인다).
 
-type View = 'two' | 'one' | 'hidden' | 'none' | 'loading' | 'loadfail' | 'savefail';
-const DEMOS: DemoOption[] = [
-  { value: 'two', label: '시설 2곳 (탭)' },
-  { value: 'one', label: '시설 1곳 (탭 없음)' },
-  { value: 'hidden', label: '운영자가 소개 글을 숨긴 시설' },
-  { value: 'none', label: '연동된 시설 없음', group: '상태' },
-  { value: 'loading', label: '불러오는 중', group: '상태' },
-  { value: 'loadfail', label: '불러오기 실패', group: '상태' },
-  { value: 'savefail', label: '저장 실패 (저장을 눌러 보기)', group: '상태' },
-];
+type Phase = 'loading' | 'ready' | 'fail';
 
 interface Draft {
   intro: string;
@@ -39,34 +31,67 @@ interface Draft {
 }
 const draftOf = (f: MyFacility): Draft => ({ intro: f.intro, religion: f.religion, capacity: f.capacity, amenities: f.amenities });
 
+/** 서버 시설 → 화면 값. 서버는 시설 하나의 주소를 `location` 한 칸으로 갖고, 수용 규모는 "300명" 꼴 글이다. */
+const toFacility = (f: any): MyFacility => {
+  const tags: string[] = Array.isArray(f.tags) ? f.tags : [];
+  const cap = /^s*(d+)s*명?s*$/.exec(f.guests ?? '');
+  return {
+    id: f.id,
+    region: String(f.location ?? '').split(/s+/).slice(0, 2).join(' '),
+    name: f.name,
+    kind: f.type ?? '',
+    address: f.location ?? '',
+    phone: phoneText(f.phone) || '-',
+    owner: tags.includes('공설') ? '공설' : tags.includes('사설') ? '사설' : '-',
+    intro: f.intro ?? '',
+    // 공공 데이터가 넣은 값("전체 종교" 등)이 고르기 목록에 없으면 비워 둔다 — 목록 밖 값을 저장하지 않는다
+    religion: RELIGIONS.includes(f.religion) ? f.religion : '',
+    // "100~300명" 같은 범위 글은 숫자 한 칸으로 못 보이므로 비워 둔다(저장하면 숫자로 덮인다)
+    capacity: cap ? cap[1] : '',
+    amenities: Array.isArray(f.amenities) ? f.amenities.filter((a: string) => AMENITIES.includes(a)) : [],
+    hiddenReason: f.introHiddenAt ? f.introHiddenReason ?? undefined : undefined,
+  };
+};
+
 export function PartnerFacilityPage() {
   const navigate = useNavigate();
-  const [view, setView] = useState<View>('two');
-  const [saved, setSaved] = useState<MyFacility[]>(MY_FACILITIES);
-  const [sel, setSel] = useState(MY_FACILITIES[0].id);
-  const [draft, setDraft] = useState<Draft>(draftOf(MY_FACILITIES[0]));
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [list, setList] = useState<MyFacility[]>([]);
+  const [sel, setSel] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>({ intro: '', religion: '', capacity: '', amenities: [] });
   const [errors, setErrors] = useState<{ intro?: string; capacity?: string; religion?: string }>({});
   const [saving, setSaving] = useState(false);
   const [failText, setFailText] = useState<string | null>(null);
   const toast = useRdToast();
 
-  const list: MyFacility[] =
-    view === 'none' || view === 'loading' || view === 'loadfail'
-      ? []
-      : view === 'one'
-        ? saved.slice(0, 1)
-        : view === 'hidden'
-          ? saved.slice(0, 1).map((f) => ({ ...f, hiddenReason: 'EXTERNAL_CONTACT' }))
-          : saved;
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await partnerApi<any[]>('/api/partner/facilities');
+        if (!alive) return;
+        const mapped = (Array.isArray(r.data) ? r.data : []).map(toFacility);
+        setList(mapped);
+        setSel((cur) => (cur && mapped.some((f) => f.id === cur) ? cur : mapped[0]?.id ?? null));
+        setPhase('ready');
+      } catch (e) {
+        if (alive && !(e as { expired?: boolean }).expired) setPhase('fail');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const fac = list.find((f) => f.id === sel) ?? list[0] ?? null;
 
-  // 시설을 바꾸거나 보기 상태를 바꾸면 그 시설의 저장된 값으로 되돌린다
+  // 시설을 바꾸면 그 시설의 저장된 값으로 되돌린다
   useEffect(() => {
     if (fac) setDraft(draftOf(fac));
     setErrors({});
     setFailText(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fac?.id, view]);
+  }, [fac?.id]);
 
   const dirty = !!fac && JSON.stringify(draft) !== JSON.stringify(draftOf(fac));
 
@@ -80,25 +105,41 @@ export function PartnerFacilityPage() {
     setFailText(null);
     if (Object.keys(next).length > 0) return;
     setSaving(true);
-    await sleep(700);
-    setSaving(false);
-    if (view === 'savefail') {
-      setFailText('서버와 통신 중 오류가 발생했습니다.');
-      return;
+    try {
+      // 비어 있는 종교·수용 규모는 보내지 않는다(서버가 목록 밖 값·0을 거절한다). 소개 글은 비워서 지울 수 있다.
+      const r = await partnerApi<any>(`/api/partner/facilities/${encodeURIComponent(fac.id)}`, {
+        method: 'PATCH',
+        body: {
+          intro: draft.intro.trim(),
+          ...(draft.religion ? { religion: draft.religion } : {}),
+          ...(draft.capacity.trim() ? { capacity: draft.capacity.trim() } : {}),
+          amenities: draft.amenities,
+        },
+      });
+      const updated = toFacility({ ...r.data, tags: r.data.tags ?? [] });
+      setList((all) => all.map((f) => (f.id === updated.id ? updated : f)));
+      setDraft(draftOf(updated));
+      toast.show('저장했습니다. 유족 화면에 바로 반영됩니다.');
+    } catch (e) {
+      if ((e as { expired?: boolean }).expired) return;
+      if (e instanceof PartnerApiError && Object.keys(e.fieldErrors).length > 0) {
+        const fe = e.fieldErrors;
+        setErrors({ intro: fe.intro, capacity: fe.capacity, religion: fe.religion });
+        if (fe.amenities) setFailText(fe.amenities);
+      } else {
+        setFailText(e instanceof PartnerApiError && e.message ? e.message : NET_ERROR);
+      }
+    } finally {
+      setSaving(false);
     }
-    // 소개 글을 고쳐 저장하면 운영자 숨김이 풀린다 — 견본에서는 저장 후 숨김 안내가 사라지는 것으로 보인다
-    const changedIntro = draft.intro.trim() !== fac.intro;
-    setSaved((all) => all.map((f) => (f.id === fac.id ? { ...f, ...draft, intro: draft.intro.trim(), hiddenReason: changedIntro ? undefined : f.hiddenReason } : f)));
-    if (changedIntro && view === 'hidden') setView('one');
-    toast.show('저장했습니다. 유족 화면에 바로 반영됩니다.');
   };
 
   const toggleAmenity = (a: string) =>
     setDraft((d) => ({ ...d, amenities: d.amenities.includes(a) ? d.amenities.filter((x) => x !== a) : [...d.amenities, a] }));
 
   let body: React.ReactNode;
-  if (view === 'loading') body = <p className="rd-pt-line" role="status">불러오는 중…</p>;
-  else if (view === 'loadfail') body = <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
+  if (phase === 'loading') body = <p className="rd-pt-line" role="status">불러오는 중…</p>;
+  else if (phase === 'fail') body = <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
   else if (!fac) {
     // 빈 화면 문구는 코드 그대로 — 메뉴가 갈려 "위에서"가 어긋나지만 그대로(2026-10-19 개발자 "지금대로", §14-8)
     body = (
@@ -220,7 +261,6 @@ export function PartnerFacilityPage() {
       <PartnerMain>
         <PartnerTitle>내 시설 정보</PartnerTitle>
         {body}
-        <DemoBar value={view} options={DEMOS} onChange={(v) => { setView(v as View); setSel(MY_FACILITIES[0].id); }} />
       </PartnerMain>
       {toast.node}
     </PartnerShellFor>

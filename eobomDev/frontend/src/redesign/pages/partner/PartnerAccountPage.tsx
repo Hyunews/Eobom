@@ -1,36 +1,57 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RdButton, RdButtonRow } from '../../parts/RdButtons';
-import { DemoBar, sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdField, RdInput } from '../../parts/RdInputs';
 import { useRdToast } from '../../parts/RdModal';
 import { PartnerMain, PartnerShellFor } from './partnerCommon';
 import { PartnerTitle } from './PartnerShell';
+import { errText, partnerApi, phoneText } from './partnerApi';
 
 // 8단계 묶음 10 · /preview/partner/account(계정 정보) · /preview/partner/settlement(정정산 자리). 정본: 01-05 §14-7 · 판 6-8.
 // 계정 정보(API만 있던 PATCH /api/partner/me → 화면 신설): 담당자명 · 담당자 연락처 / 정산 은행 · 정산 계좌번호. 칸에서 바로 고치고 [저장].
 // 상호·사업자등록번호·대표자명은 보이지 않는다(상호·번호 = 신원 정보라 반려 후 재신청 · 대표자명 = 운영자가 고침 §6.2).
 // 정산 = 메뉴 자리 + 빈 화면 "준비 중" 한 장(칸·금액 없음). 🔒 §10-1 결정 대기 · §11 6단계.
+// 🔄 10-7: 실서버 연결 — GET·PATCH /api/partner/me. 서버는 값이 있는 칸만 바꾼다(빈 칸으로 지우기는 못 한다 — 지금 서버 그대로).
 
-type View = 'ready' | 'loading' | 'loadfail' | 'savefail';
-const DEMOS: DemoOption[] = [
-  { value: 'ready', label: '기본' },
-  { value: 'loading', label: '불러오는 중', group: '상태' },
-  { value: 'loadfail', label: '불러오기 실패', group: '상태' },
-  { value: 'savefail', label: '저장 실패 (저장을 눌러 보기)', group: '상태' },
-];
+type Phase = 'loading' | 'ready' | 'fail';
+const EMPTY = { contactName: '', contactPhone: '', settlementBank: '', settlementAccount: '' };
+type Form = typeof EMPTY;
 
-const INITIAL = { contactName: '이○○', contactPhone: '010-1234-5678', settlementBank: 'OO은행', settlementAccount: '000-000-000000' };
+const toForm = (d: any): Form => ({
+  contactName: d.contactName ?? '',
+  contactPhone: phoneText(d.contactPhone),
+  settlementBank: d.settlementBank ?? '',
+  settlementAccount: d.settlementAccount ?? '',
+});
 
 export function PartnerAccountPage() {
-  const [view, setView] = useState<View>('ready');
-  const [saved, setSaved] = useState(INITIAL);
-  const [form, setForm] = useState(INITIAL);
-  const [errors, setErrors] = useState<Partial<Record<keyof typeof INITIAL, string>>>({});
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [saved, setSaved] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [saving, setSaving] = useState(false);
   const [failText, setFailText] = useState<string | null>(null);
   const toast = useRdToast();
 
-  const set = (k: keyof typeof INITIAL) => (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await partnerApi<any>('/api/partner/me');
+        if (!alive) return;
+        const f = toForm(r.data);
+        setSaved(f);
+        setForm(f);
+        setPhase('ready');
+      } catch (e) {
+        if (alive && !(e as { expired?: boolean }).expired) setPhase('fail');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
     setErrors((er) => ({ ...er, [k]: undefined }));
   };
@@ -45,14 +66,25 @@ export function PartnerAccountPage() {
     setFailText(null);
     if (Object.keys(next).length > 0) return;
     setSaving(true);
-    await sleep(700);
-    setSaving(false);
-    if (view === 'savefail') {
-      setFailText('서버와 통신 중 오류가 발생했습니다.');
-      return;
+    try {
+      const r = await partnerApi<any>('/api/partner/me', {
+        method: 'PATCH',
+        body: {
+          contactName: form.contactName.trim(),
+          contactPhone: form.contactPhone.trim(),
+          settlementBank: form.settlementBank.trim(),
+          settlementAccount: form.settlementAccount.trim(),
+        },
+      });
+      const f = toForm(r.data);
+      setSaved(f);
+      setForm(f);
+      toast.show('저장했습니다.');
+    } catch (err) {
+      if (!(err as { expired?: boolean }).expired) setFailText(errText(err));
+    } finally {
+      setSaving(false);
     }
-    setSaved(form);
-    toast.show('저장했습니다.');
   };
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
@@ -61,9 +93,9 @@ export function PartnerAccountPage() {
     <PartnerShellFor current="account">
       <PartnerMain>
         <PartnerTitle>계정 정보</PartnerTitle>
-        {view === 'loading' && <p className="rd-pt-line" role="status">불러오는 중…</p>}
-        {view === 'loadfail' && <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
-        {(view === 'ready' || view === 'savefail') && (
+        {phase === 'loading' && <p className="rd-pt-line" role="status">불러오는 중…</p>}
+        {phase === 'fail' && <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
+        {phase === 'ready' && (
           <form className="rd-pt-card rd-pt-card--form" onSubmit={save} noValidate>
             <section className="rd-pt-sec">
               <h2 className="rd-pt-sec__title">담당자</h2>
@@ -93,7 +125,6 @@ export function PartnerAccountPage() {
             </RdButtonRow>
           </form>
         )}
-        <DemoBar value={view} options={DEMOS} onChange={(v) => setView(v as View)} />
       </PartnerMain>
       {toast.node}
     </PartnerShellFor>
