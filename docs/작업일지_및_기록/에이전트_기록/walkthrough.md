@@ -1550,3 +1550,12 @@
 - **다음 에이전트가 알아야 할 것**: 카카오 행의 "고객 문의 채널"(00-19 제6조 편집자 주)은 법률 판단(`00-22` A-5·C-6) 대기라 이번에 넣지 않았다. 03-02 §7.2 ③ 외에 다른 곳에 창작 별점이 남았는지는 전수 확인하지 않았다(`rating`·`★` 검색은 frontend/src 기준 0건).
 
 <!-- Gemini 판정 1줄: 🔄스펙갱신 (PrivacyPage 수탁자 Render/Supabase/Cloudflare 명시, TermsPage 조항 번호 보정 및 PickupPage 별점 제거 통과 / 00-19 국외이전 국가 갱신 필요) -->
+
+## 2026-11-24 | [Sonnet] 디자인 개편 10단계 묶음 10-5 마이페이지 · 추모관 — 허브 · 추모관 만들기/관리 · 내 부고장·추모관 · 내가 남긴 방명록 · 내 상담 내역을 실제 서버에 연결 (브랜치 redesign, 미리보기 `/preview/…`)
+
+- **근거 스펙**: docs/00_핵심플랫폼/00-44_디자인_기준_개편_명세서.md §9-5-2 · §9-5-3 10-5 줄 / 00-36 §4.1 · §4.4 · §4.7 · §4.8
+- **건드린 파일**: eobomDev/frontend/src/redesign/pages/my/ — MyHubPage.tsx · MyListPage.tsx · MemorialPage.tsx · MyGuestbookPage.tsx · MyConsultationsPage.tsx · myData.ts · mypage.css. 지금 화면 파일은 읽기만.
+- **결과**: ① **허브** — `/api/auth/me`(이름·이메일·사진·ADMIN 딱지) + `/api/me/summary`(상담 = consultCount+leadCount · 부고장). 로그인 전 = 가림판(API 0), 로그아웃 = `useAuth().logout`. 보기 상태 줄·"사후 개봉 요청 띠" 보기 상태 삭제. ② **내 부고장·추모관** — `/api/me/obituaries`·`/api/me/memorials`·`/api/me/visited-memorials`를 구간별로 따로 불러와 한쪽이 실패해도 나머지는 보임. 부고장 상세 창의 공유 = 카카오 → 웹 공유 → 링크 복사 사다리 + 공유 집계, 삭제 = `DELETE /api/obituaries/:id`(실패는 이어봄 알림 창), 수정 = `/preview/obituary?slug=`, 새 부고장 = `?new=1`. 열기 = `visitorPath('o/:slug')`, 헌화·방명록 남긴 추모관 줄 = `visitorPath('m/:slug')`. ③ **추모관 만들기** — `POST /api/memorials`(서버 문구 그대로, 성공하면 응답 slug로 관리 화면), 만든 곳 수는 `/api/me/memorials` 길이. ④ **추모관 관리** — 목록에서 slug로 찾음(남의 추모관·없는 주소 = 같은 "찾을 수 없음"), 수정 `PATCH` · 삭제 `DELETE` · 계속 보존하기 `POST …/extend`(서버 `canExtend`만 봄) · 주소 복사는 `origin + /m/slug`. ⑤ **방명록·상담** — `/api/me/guestbook-entries` · `/api/me/leads` + `/api/me/consult-requests`(합쳐 최신순, 100건 한도 안내). ⑥ **myData.ts** — 예시 값(OBITS·MEMORIALS·MEMORIAL_VARIANTS·VISITED·GUESTBOOK·CONSULTS)과 죽은 주소 `openObituary`·`openMemorial` 삭제, `MyObit`에 빈소·발인 칸 추가. `RdDemo`의 `DemoBar`·`sleep` 쓰는 곳은 이 묶음 화면에서 0.
+- **검증**: `npx tsc --noEmit -p .`(frontend) 출력 없음 · `npm run build` 통과. 실기동은 하지 않음(사람 몫, 10-8 뒤).
+- **편차**: ① 🟡 지금 `MyGuestbookPage`엔 있던 [삭제]가 새 화면에 없음 — 스펙 확정 ⑨(삭제는 추모관 공개 화면에서, 10-4에서 구현). ② 🟡 내 상담 내역 전문가 줄 제목 = 직역 라벨만(지금은 `{전문가 이름} {직역}`) — 시안·myData 규칙대로. 전문가 이름이 필요하면 Opus 판정. ③ 업체 문의 줄 둘째 줄에 방식이 없음(제목에 문의 종류가 이미 있어 중복 제거). ④ 허브 창 5개(내 정보·가족 지정·계정 연동·개인정보·동의·탈퇴)는 10-6 몫이라 창 안 값은 아직 미리보기 값, 사후 개봉 띠도 10-6에서 실제 요청 값으로 붙인다.
+- **다음 에이전트가 알아야 할 것**: `MyListPage` 부고장 공유 링크(`origin/o/:slug`)와 추모관 주소 복사는 10-9 뒤에도 같은 모양. 새 스키마 없음.

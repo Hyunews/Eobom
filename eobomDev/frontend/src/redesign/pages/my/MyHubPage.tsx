@@ -1,16 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { KAKAO_CHANNEL_CHAT_URL } from '../../../config';
-import { ReleaseBand } from './ReleaseBand';
+import { apiFetch, apiFetchRaw } from '../../../lib/api';
+import { useAuth } from '../../auth/AuthProvider';
 import { AuthLinkDialog, ConsentDialog, ProfileDialog } from './AccountDialogs';
 import { FamilyDialog } from './FamilyDialog';
 import { WithdrawDialog } from './WithdrawDialog';
-import { LoginDialog } from '../auth/LoginDialogs';
 import { RdBadge } from '../../parts/RdButtons';
 import { RdButton } from '../../parts/RdButtons';
-import { DemoBar, type DemoOption } from '../../parts/RdDemo';
 import { RdList } from '../../parts/RdCards';
-import { useRdToast } from '../../parts/RdModal';
 import { IconChevronRight, IconMail, IconSend, IconUser, IconUsers } from '../../parts/icons';
 import {
   IconBook, IconBubble, IconExternal, IconFlower, IconGear, IconInbox, IconPhoneHeart, IconQuill, IconShield, MyGate, MySec,
@@ -18,42 +16,10 @@ import {
 import { PV } from './myData';
 import './mypage.css';
 
-// 8단계 묶음 7·8 · /preview/mypage — 4단계 판 4-1(마이페이지 허브). 정본: 00-36 §4.1 · §4.9 · 4단계 묶음 1 캔버스.
-// 줄을 누르면 미리보기 안의 화면으로 이어진다. 묶음 8에서 내 정보 · 가족 지정 · 계정 연동 · 개인정보·동의 · 회원 탈퇴 창이 열리고,
-// "나를 가족으로 지정한 분"은 /preview/family-shared 로 간다. 사후 개봉 요청 띠(4-15)는 보기 상태에서 고르면 헤더 아래에 붙는다.
-// 숫자(상담 · 부고장)와 이름·이메일은 예시 값이다(10단계 교체 때 /api/me/summary · /api/auth/me 값으로).
+// 10-5 · 마이페이지 허브 — 프로필·건수는 /api/auth/me · /api/me/summary(지금 MyPage.tsx와 같은 두 호출). 정본: 00-36 §4.1.
+// 내 정보 · 가족 지정 · 계정 연동 · 개인정보·동의 · 탈퇴 창의 내용은 10-6에서 연결한다(지금은 창 안 값이 미리보기 값).
 
-type View = 'in' | 'noemail' | 'admin' | 'out' | 'band';
 type DlgKind = 'profile' | 'family' | 'auth' | 'consent' | 'withdraw';
-interface Dlg {
-  kind: DlgKind;
-  variant?: string;
-}
-
-// 창 상태 — 고르면 그 창이 바로 열린다(창이 열려 있으면 이 줄을 가리므로 닫은 뒤 다시 고른다)
-const DEMOS: DemoOption[] = [
-  { value: 'in', label: '로그인 후 (기본)' },
-  { value: 'noemail', label: '이메일 정보 없음' },
-  { value: 'admin', label: '운영자 계정 (ADMIN 딱지)' },
-  { value: 'out', label: '로그인 전' },
-  { value: 'band', label: '사후 개봉 요청 띠 (요청 중)', group: '사후 개봉 요청 띠 4-15' },
-  { value: 'dlg:profile:first', label: '내 정보 · 처음(빈 칸)', group: '창 상태' },
-  { value: 'dlg:profile:loading', label: '내 정보 · 불러오는 중', group: '창 상태' },
-  { value: 'dlg:profile:saveerr', label: '내 정보 · 저장 실패(저장을 눌러 보기)', group: '창 상태' },
-  { value: 'dlg:family:empty', label: '가족 지정 · 빈 목록', group: '창 상태' },
-  { value: 'dlg:family:form', label: '가족 지정 · 추가 칸 열림', group: '창 상태' },
-  { value: 'dlg:family:full', label: '가족 지정 · 10명(추가 버튼 없음)', group: '창 상태' },
-  { value: 'dlg:family:loading', label: '가족 지정 · 불러오는 중', group: '창 상태' },
-  { value: 'dlg:auth:only1', label: '계정 연동 · 하나뿐(해제 눌러 보기)', group: '창 상태' },
-  { value: 'dlg:auth:back', label: '계정 연동 · 연동하고 돌아온 직후', group: '창 상태' },
-  { value: 'dlg:consent:loading', label: '개인정보·동의 · 불러오는 중', group: '창 상태' },
-  { value: 'dlg:consent:loadfail', label: '개인정보·동의 · 불러오기 실패', group: '창 상태' },
-  { value: 'dlg:withdraw:empty', label: '회원 탈퇴 · 지워질 기록 없음', group: '창 상태' },
-  { value: 'dlg:withdraw:done', label: '회원 탈퇴 · 이미 신청된 계정(5장)', group: '창 상태' },
-  { value: 'dlg:withdraw:submitfail', label: '회원 탈퇴 · 신청 실패(4장에서 눌러 보기)', group: '창 상태' },
-  { value: 'dlg:withdraw:loading', label: '회원 탈퇴 · 불러오는 중', group: '창 상태' },
-  { value: 'dlg:withdraw:loadfail', label: '회원 탈퇴 · 불러오기 실패', group: '창 상태' },
-];
 
 interface Row {
   icon: React.ReactNode;
@@ -113,55 +79,72 @@ function NavRows({ rows, onOpen }: { rows: Row[]; onOpen: (kind: DlgKind) => voi
   );
 }
 
+interface MyProfile {
+  name: string;
+  email: string | null;
+  profileImage: string | null;
+  role: string;
+}
+
+interface MySummary {
+  leadCount: number;
+  consultCount: number;
+  obituaryCount: number;
+}
+
 export function MyHubPage() {
   const navigate = useNavigate();
-  const [view, setView] = useState<View>('in');
-  const [dlg, setDlg] = useState<Dlg | null>(null);
-  const [loginOpen, setLoginOpen] = useState(false);
-  const toast = useRdToast();
+  const { currentUser, openLogin, logout } = useAuth();
+  const [dlg, setDlg] = useState<DlgKind | null>(null);
+  const [profile, setProfile] = useState<MyProfile | null>(null);
+  const [summary, setSummary] = useState<MySummary | null>(null);
 
-  // 창 상태를 고르면 그 창이 바로 열린다. 창을 닫으면 보기 상태는 그대로다.
-  const pick = (v: string) => {
-    if (v.startsWith('dlg:')) {
-      const [, kind, variant] = v.split(':');
-      setView('in');
-      setDlg({ kind: kind as DlgKind, variant });
-    } else {
-      setDlg(null);
-      setView(v as View);
+  // 로그인 전에는 API를 치지 않는다(00-34 §2.4). /api/auth/me는 {status, user} 모양이라 apiFetchRaw로 읽는다.
+  useEffect(() => {
+    if (!currentUser) {
+      setProfile(null);
+      setSummary(null);
+      return;
     }
-  };
-  const bar = <DemoBar value={dlg?.variant ? `dlg:${dlg.kind}:${dlg.variant}` : view} options={DEMOS} onChange={pick} />;
-  const open = (kind: DlgKind) => setDlg({ kind });
+    apiFetchRaw('/api/auth/me', 'USER')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.status === 'success') {
+          setProfile({ name: data.user.name, email: data.user.email ?? null, profileImage: data.user.profileImage ?? null, role: data.user.role || 'USER' });
+        }
+      })
+      .catch(() => { /* 실패하면 헤더에 이미 보이는 이름만으로 화면을 유지한다 */ });
+    apiFetch<MySummary>('/api/me/summary', 'USER').then(setSummary).catch(() => { /* 실패하면 0으로 보인다 */ });
+  }, [currentUser]);
+
+  const open = (kind: DlgKind) => setDlg(kind);
   const close = () => setDlg(null);
 
-  if (view === 'out') {
-    // 4-1 로그인 전: 이 화면엔 쪽 제목이 없다 — 공통 틀 "마이페이지는 로그인 후 이용 가능합니다."
+  if (!currentUser) {
+    // 이 화면엔 쪽 제목이 없다 — 공통 틀 "마이페이지는 로그인 후 이용 가능합니다."
     return (
       <div className="rd-container rd-screen">
-        <MyGate screenName="마이페이지" onLogin={() => setLoginOpen(true)} />
-        {bar}
-        {loginOpen && <LoginDialog onClose={() => setLoginOpen(false)} />}
+        <MyGate screenName="마이페이지" onLogin={() => openLogin()} />
       </div>
     );
   }
 
-  const name = '홍길동';
-  const email = view === 'noemail' ? '이메일 정보 없음' : 'hong@example.com';
+  const name = profile?.name || currentUser.split(' (')[0];
+  const email = profile ? profile.email || '이메일 정보 없음' : '';
+  const consultCount = (summary?.consultCount ?? 0) + (summary?.leadCount ?? 0);
+  const obituaryCount = summary?.obituaryCount ?? 0;
 
   return (
-    <>
-    {/* 4-15 사후 개봉 요청 띠 — 헤더 바로 아래 사이트 전체 가로 띠. 뒤 화면은 허브 */}
-    {view === 'band' && <ReleaseBand requesterName="김영희" />}
     <div className="rd-container rd-screen">
       <div className="rd-mp-read">
-        {/* 머리 */}
         <div className="rd-mp-head">
-          <div className="rd-mp-avatar" role="img" aria-label="프로필 사진 자리">{name.charAt(0)}</div>
+          <div className="rd-mp-avatar" role="img" aria-label="프로필 사진">
+            {profile?.profileImage ? <img src={profile.profileImage} alt="" /> : name.charAt(0)}
+          </div>
           <div className="rd-mp-head__body">
             <div className="rd-mp-head__name">
               <h1 className="rd-t-title">{name} 님</h1>
-              <span className="rd-mp-head__badge"><RdBadge kind="draft">{view === 'admin' ? 'ADMIN' : 'MEMBER'}</RdBadge></span>
+              <span className="rd-mp-head__badge"><RdBadge kind="draft">{profile?.role === 'ADMIN' ? 'ADMIN' : 'MEMBER'}</RdBadge></span>
             </div>
             <p className="rd-mp-head__email">{email}</p>
           </div>
@@ -177,18 +160,18 @@ export function MyHubPage() {
           <dl className="rd-stats rd-mp-stats">
             <div className="rd-stats__cell">
               <dt><IconSend size={16} />상담</dt>
-              <dd>3</dd>
+              <dd>{consultCount}</dd>
             </div>
             <div className="rd-stats__cell">
               <dt><IconFlower size={16} />부고장</dt>
-              <dd>1</dd>
+              <dd>{obituaryCount}</dd>
             </div>
           </dl>
           {/* 각 칸 절반을 덮는 링크 — dt·dd를 링크로 감싸지 않으려고 dl 밖에 둔다 */}
-          <Link className="rd-mp-stat__link rd-mp-stat__link--left" to={PV.consult} aria-label="상담 3건, 내 상담 내역으로">
+          <Link className="rd-mp-stat__link rd-mp-stat__link--left" to={PV.consult} aria-label={`상담 ${consultCount}건, 내 상담 내역으로`}>
             <span aria-hidden="true"><IconChevronRight /></span>
           </Link>
-          <Link className="rd-mp-stat__link" to={PV.list} aria-label="부고장 1건, 내 부고장·추모관으로">
+          <Link className="rd-mp-stat__link" to={PV.list} aria-label={`부고장 ${obituaryCount}건, 내 부고장·추모관으로`}>
             <span aria-hidden="true"><IconChevronRight /></span>
           </Link>
         </div>
@@ -200,32 +183,16 @@ export function MyHubPage() {
         <MySec title="내 활동과 계정"><NavRows rows={SECTION_ACTIVITY} onOpen={open} /></MySec>
 
         <div className="rd-mp-bottom">
-          <button type="button" onClick={() => toast.show('로그아웃 되었습니다.')}>로그아웃</button>
+          <button type="button" onClick={logout}>로그아웃</button>
           <button type="button" className="rd-mp-bottom__danger" onClick={() => open('withdraw')}>회원 탈퇴</button>
         </div>
       </div>
-      {bar}
-      {toast.node}
 
-      {dlg?.kind === 'profile' && <ProfileDialog key={dlg.variant} variant={dlg.variant} onClose={close} />}
-      {dlg?.kind === 'family' && <FamilyDialog key={dlg.variant} variant={dlg.variant} onClose={close} />}
-      {dlg?.kind === 'auth' && <AuthLinkDialog key={dlg.variant} variant={dlg.variant} onClose={close} />}
-      {dlg?.kind === 'consent' && (
-        <ConsentDialog key={dlg.variant} variant={dlg.variant} onClose={close} onGoWithdrawal={() => open('withdraw')} />
-      )}
-      {dlg?.kind === 'withdraw' && (
-        <WithdrawDialog
-          key={dlg.variant}
-          variant={dlg.variant}
-          onClose={close}
-          onGoExport={() => navigate(PV.farewell)}
-          onDone={() => {
-            close();
-            toast.show('로그아웃 되었습니다.');
-          }}
-        />
-      )}
+      {dlg === 'profile' && <ProfileDialog onClose={close} />}
+      {dlg === 'family' && <FamilyDialog onClose={close} />}
+      {dlg === 'auth' && <AuthLinkDialog onClose={close} />}
+      {dlg === 'consent' && <ConsentDialog onClose={close} onGoWithdrawal={() => open('withdraw')} />}
+      {dlg === 'withdraw' && <WithdrawDialog onClose={close} onGoExport={() => navigate(PV.farewell)} onDone={() => { close(); logout(); }} />}
     </div>
-    </>
   );
 }

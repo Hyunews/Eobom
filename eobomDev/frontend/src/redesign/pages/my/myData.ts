@@ -1,8 +1,7 @@
 import type { RdBadgeKind } from '../../parts/RdButtons';
 
-// 8단계 묶음 7 · 마이페이지·추모관 미리보기의 예시 값과 규칙 함수.
-// 🔴 값은 미리보기용으로 지어낸 것이다(10단계 교체 때 서버 응답으로 바꾼다). 규칙(상태 판정 · 날짜 줄 · 버튼 조건)은
-// 00-36 §4.8-1·§4.8-3과 지금 코드(MyObituaryListPage · MemorialPage)의 판정을 그대로 옮긴 것이라 교체 때 한 곳으로 합친다.
+// 마이페이지·추모관 화면이 같이 쓰는 모양·규칙 함수(10-5). 값은 모두 서버 응답에서 온다.
+// 규칙(상태 판정 · 날짜 줄 · 버튼 조건)은 00-36 §4.8-1·§4.8-3과 지금 코드(MyObituaryListPage · MemorialPage)의 판정을 그대로 옮긴 것이다 — 10-9에서 옛 쪽을 지운다.
 
 // ───── 미리보기 주소 ─────
 export const PV = {
@@ -12,8 +11,6 @@ export const PV = {
   guestbook: '/preview/my-guestbook',
   consult: '/preview/my-consultations',
   obituary: '/preview/obituary',
-  openObituary: '/preview/visitor/obituary',
-  openMemorial: '/preview/visitor/memorial',
   endingNote: '/preview/ending-note',
   farewell: '/preview/farewell-messages',
   digital: '/preview/digital-estate',
@@ -31,14 +28,12 @@ export interface MyObit {
   slug: string;
   deceasedName: string;
   deceasedDeathDate: string | null;
+  funeralHall: string | null;
+  mourningRoom: string | null;
+  funeralAt: string | null;
   createdAt: string;
   isClosed: boolean;
 }
-
-export const OBITS: MyObit[] = [
-  { id: 'o1', slug: 'hong-gildong-2610', deceasedName: '홍길동', deceasedDeathDate: '2026-10-02', createdAt: '2026-10-03', isClosed: false },
-  { id: 'o2', slug: 'kim-younghee-2609', deceasedName: '김영희', deceasedDeathDate: null, createdAt: '2026-09-18', isClosed: true },
-];
 
 // ───── 추모관 ─────
 // GET /api/me/memorials 응답의 모양 — 방명록 수·헌화 수(guestbookCount · tributeCount)는 이번 묶음에서 더한 칸이다.
@@ -59,58 +54,6 @@ export interface MyMemorial {
   guestbookCount: number;
   tributeCount: number;
 }
-
-const base: Omit<MyMemorial, 'id' | 'slug' | 'deceasedName' | 'createdAt'> = {
-  deceasedDeathDate: null,
-  epitaph: null,
-  visibility: 'LINK',
-  closedAt: null,
-  hiddenAt: null,
-  expiresAt: null,
-  frozenAt: null,
-  purgeAt: null,
-  canExtend: false,
-  guestbookCount: 0,
-  tributeCount: 0,
-};
-
-export const MEMORIALS: MyMemorial[] = [
-  {
-    ...base, id: 'm1', slug: 'hong-gildong', deceasedName: '홍길동', createdAt: '2026-10-03',
-    deceasedDeathDate: '2026-10-02', epitaph: '늘 그리운 모습으로 기억합니다', expiresAt: '2027-10-02',
-    guestbookCount: 12, tributeCount: 34,
-  },
-  {
-    ...base, id: 'm2', slug: 'kim-younghee', deceasedName: '김영희', createdAt: '2026-09-19',
-    visibility: 'PRIVATE', frozenAt: '2026-10-01', purgeAt: '2026-10-31', canExtend: true,
-    guestbookCount: 5, tributeCount: 18,
-  },
-  {
-    ...base, id: 'm3', slug: 'park-cheolsu', deceasedName: '박철수', createdAt: '2026-08-05',
-    deceasedDeathDate: '2026-07-30', closedAt: '2026-10-15', purgeAt: '2026-12-15',
-    guestbookCount: 8, tributeCount: 21,
-  },
-  {
-    ...base, id: 'm4', slug: 'lee-sunja', deceasedName: '이순자', createdAt: '2026-07-21',
-    hiddenAt: '2026-08-01', guestbookCount: 3, tributeCount: 6,
-  },
-];
-
-// 목록에는 없고 관리 화면에서 "보기 상태"로만 고르는 변형 — 버튼 조건을 모두 볼 수 있게 한다
-export const MEMORIAL_VARIANTS: MyMemorial[] = [
-  {
-    ...base, id: 'm5', slug: 'choi-minsu', deceasedName: '최민수', createdAt: '2026-10-10',
-    visibility: 'PRIVATE', expiresAt: '2027-10-10', guestbookCount: 0, tributeCount: 2,
-  },
-  {
-    ...base, id: 'm6', slug: 'jung-hana', deceasedName: '정하나', createdAt: '2026-09-02',
-    deceasedDeathDate: '2026-08-28', frozenAt: '2026-10-01', purgeAt: '2026-10-31', canExtend: true,
-    guestbookCount: 7, tributeCount: 12,
-  },
-];
-
-export const findMemorial = (slug: string | null): MyMemorial | undefined =>
-  slug ? [...MEMORIALS, ...MEMORIAL_VARIANTS].find((m) => m.slug === slug) : undefined;
 
 export type MemorialState = 'running' | 'frozen' | 'closed' | 'hidden';
 
@@ -164,35 +107,10 @@ export interface VisitedMemorial {
   lastAt: string;
 }
 
-export const VISITED: VisitedMemorial[] = [
-  { slug: 'kim-sunja', deceasedName: '김순자', tributed: true, wrote: true, lastAt: '2026-10-09' },
-  { slug: 'lee-cheolsu', deceasedName: '이철수', tributed: false, wrote: true, lastAt: '2026-09-30' },
-  { slug: 'park-jeonghui', deceasedName: '박정희', tributed: true, wrote: false, lastAt: '2026-09-12' },
-];
-
 export const visitedKind = (v: VisitedMemorial): string => (v.tributed && v.wrote ? '헌화 · 방명록' : v.wrote ? '방명록' : '헌화');
 
-// ───── 내가 남긴 방명록 ─────
-export interface MyGuestbook {
-  id: string;
-  deceasedName: string;
-  message: string;
-  createdAt: string;
-}
-
-export const GUESTBOOK: MyGuestbook[] = [
-  { id: 'g1', deceasedName: '홍길동', message: '생전에 베풀어 주신 따뜻한 마음 잊지 않겠습니다.', createdAt: '2026-10-09' },
-  { id: 'g2', deceasedName: '김순자', message: '편히 쉬시길 바랍니다.', createdAt: '2026-09-30' },
-  {
-    id: 'g3', deceasedName: '이철수',
-    message: '함께했던 시간이 오래 기억에 남을 것입니다. 그곳에서는 아프지 마시고 평안하시길 바랍니다. 가족분들께도 위로의 말씀을 전합니다.',
-    createdAt: '2026-09-12',
-  },
-  { id: 'g4', deceasedName: '박정희', message: '고맙습니다.', createdAt: '2026-08-27' },
-];
-
 // ───── 내 상담 내역 ─────
-// 아래 라벨 표는 지금 MyConsultationsPage.tsx가 내보내지 않는 것을 복사해 둔 것이다(교체 때 한 곳으로 합친다).
+// 아래 라벨 표는 지금 MyConsultationsPage.tsx가 내보내지 않는 것을 복사해 둔 것이다(10-9에서 옛 쪽을 지운다).
 export type StatusGroup = 'RECEIVED' | 'IN_PROGRESS' | 'DONE' | 'CLOSED';
 
 export const CONSULT_STATUS_LABEL: Record<StatusGroup, string> = {
@@ -229,30 +147,6 @@ export interface ConsultItem {
   consentAt: string | null;
   createdAt: string;
 }
-
-// 제목·둘째 줄을 만드는 규칙은 지금 코드와 같다: 업체 = 시설명(없으면 "비제휴 업체") + 문의 종류 / 전문가 = 직역 라벨
-export const CONSULTS: ConsultItem[] = [
-  {
-    key: 'L-202610-0042', no: '202610-0042', title: '[예시] 한결 유품정리 ' + LEAD_TYPE_LABEL.QUOTE,
-    how: '생전 상담 · ' + CHANNEL_LABEL.PHONE, summary: '아파트 30평, 다음 주 중 방문 견적을 받고 싶습니다.',
-    statusGroup: 'RECEIVED', consentAt: '2026-10-13', createdAt: '2026-10-13',
-  },
-  {
-    key: 'L-202610-0031', no: '202610-0031', title: '[예시] 마중 정리 ' + LEAD_TYPE_LABEL.CONSULT,
-    how: '생전 상담 · ' + CHANNEL_LABEL.PHONE, summary: '이사 전에 정리할 물건이 많아 상담받고 싶습니다.',
-    statusGroup: 'IN_PROGRESS', consentAt: '2026-10-09', createdAt: '2026-10-09',
-  },
-  {
-    key: 'C-202609-0017', no: '202609-0017', title: CATEGORY_LABEL.LAWYER,
-    how: '생전 상담 · ' + CHANNEL_LABEL.PHONE, summary: '유언장 작성 전에 유류분 기준을 확인하고 싶습니다.',
-    statusGroup: 'DONE', consentAt: '2026-09-28', createdAt: '2026-09-28',
-  },
-  {
-    key: 'C-202609-0004', no: '202609-0004', title: CATEGORY_LABEL.TAX_ACCOUNTANT,
-    how: '생전 상담 · ' + CHANNEL_LABEL.PHONE, summary: '상속세 신고 대상 여부를 확인하고 싶습니다.',
-    statusGroup: 'CLOSED', consentAt: '2026-09-03', createdAt: '2026-09-03',
-  },
-];
 
 // ───── 날짜 ─────
 // 목록 줄 날짜는 "2026-10-02" 꼴(시안) — 서버가 주는 ISO도 formatKstDate가 같은 꼴로 바꾼다. 상담 줄 둘째 줄만 "10월 13일".
