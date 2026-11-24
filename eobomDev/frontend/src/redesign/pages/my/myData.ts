@@ -6,6 +6,8 @@ import type { RdBadgeKind } from '../../parts/RdButtons';
 // ───── 미리보기 주소 ─────
 export const PV = {
   hub: '/preview/mypage',
+  // 🔄 10-28 · 가족 지정 창이 바로 열리는 주소 — 엔딩노트·보관함의 [가족 지정하기]·[가족 추가]가 간다(허브가 ?dialog=family를 읽어 연다)
+  family: '/preview/mypage?dialog=family',
   list: '/preview/my-obituaries-memorials',
   memorial: '/preview/memorial',
   guestbook: '/preview/my-guestbook',

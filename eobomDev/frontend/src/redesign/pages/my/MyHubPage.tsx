@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KAKAO_CHANNEL_CHAT_URL } from '../../../config';
 import { apiFetch, apiFetchRaw } from '../../../lib/api';
 import { useAuth } from '../../auth/AuthProvider';
 import { AuthLinkDialog, ConsentDialog, ProfileDialog } from './AccountDialogs';
+import { LINK_RESULT_KEY, type LinkResult } from './accountData';
 import { FamilyDialog } from './FamilyDialog';
 import { WithdrawDialog } from './WithdrawDialog';
 import { RdBadge } from '../../parts/RdButtons';
@@ -17,7 +18,8 @@ import { PV } from './myData';
 import './mypage.css';
 
 // 10-5 · 마이페이지 허브 — 프로필·건수는 /api/auth/me · /api/me/summary(지금 MyPage.tsx와 같은 두 호출). 정본: 00-36 §4.1.
-// 내 정보 · 가족 지정 · 계정 연동 · 개인정보·동의 · 탈퇴 창의 내용은 10-6에서 연결한다(지금은 창 안 값이 미리보기 값).
+// 10-6 · 내 정보 · 가족 지정 · 계정 연동 · 개인정보·동의 · 탈퇴 창은 각자 서버를 부른다. 지금 App.tsx의 열림 상태를 허브가 이어받는다.
+// 🔄 10-28 가족 지정 창은 `?dialog=family` 주소로 바로 열린다(PV.family) — 엔딩노트·보관함의 [가족 지정하기]·[가족 추가]가 이 주소로 온다.
 
 type DlgKind = 'profile' | 'family' | 'auth' | 'consent' | 'withdraw';
 
@@ -94,8 +96,11 @@ interface MySummary {
 
 export function MyHubPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const { currentUser, openLogin, logout } = useAuth();
   const [dlg, setDlg] = useState<DlgKind | null>(null);
+  const [linkResult, setLinkResult] = useState<LinkResult | null>(null);
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [summary, setSummary] = useState<MySummary | null>(null);
 
@@ -117,8 +122,36 @@ export function MyHubPage() {
     apiFetch<MySummary>('/api/me/summary', 'USER').then(setSummary).catch(() => { /* 실패하면 0으로 보인다 */ });
   }, [currentUser]);
 
+  // 소셜 계정 연동을 마치고 돌아온 결과(AuthProvider가 담아 둔다)가 있으면 계정 연동 창을 그 결과와 함께 연다 — 지금 App.tsx와 같다
+  useEffect(() => {
+    if (!currentUser) return;
+    const raw = sessionStorage.getItem(LINK_RESULT_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(LINK_RESULT_KEY);
+    try {
+      setLinkResult(JSON.parse(raw) as LinkResult);
+      setDlg('auth');
+    } catch {
+      /* 읽지 못하면 창을 열지 않는다 */
+    }
+  }, [currentUser]);
+
+  // ?dialog=family — 가족 지정 창이 바로 열리는 주소
+  useEffect(() => {
+    if (currentUser && params.get('dialog') === 'family') setDlg('family');
+  }, [currentUser, params]);
+
   const open = (kind: DlgKind) => setDlg(kind);
-  const close = () => setDlg(null);
+  const close = () => {
+    const fromParam = dlg === 'family' && params.get('dialog') === 'family';
+    setDlg(null);
+    setLinkResult(null);
+    if (fromParam) {
+      // 엔딩노트·보관함에서 건너온 것이면 왔던 쪽으로 돌려보낸다. 주소로 바로 들어왔으면 허브에 남는다.
+      if ((location.state as { back?: boolean } | null)?.back) navigate(-1);
+      else setParams({}, { replace: true });
+    }
+  };
 
   if (!currentUser) {
     // 이 화면엔 쪽 제목이 없다 — 공통 틀 "마이페이지는 로그인 후 이용 가능합니다."
@@ -190,7 +223,7 @@ export function MyHubPage() {
 
       {dlg === 'profile' && <ProfileDialog onClose={close} />}
       {dlg === 'family' && <FamilyDialog onClose={close} />}
-      {dlg === 'auth' && <AuthLinkDialog onClose={close} />}
+      {dlg === 'auth' && <AuthLinkDialog initialResult={linkResult} onClose={close} />}
       {dlg === 'consent' && <ConsentDialog onClose={close} onGoWithdrawal={() => open('withdraw')} />}
       {dlg === 'withdraw' && <WithdrawDialog onClose={close} onGoExport={() => navigate(PV.farewell)} onDone={() => { close(); logout(); }} />}
     </div>

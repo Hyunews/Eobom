@@ -1,18 +1,19 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { FAMILY_INVITE_CARD_IMAGE_URL } from '../../../config';
+import { ApiError, apiFetch } from '../../../lib/api';
+import { getToken } from '../../../lib/storage';
+import { ensureKakaoShareReady, shareViaKakao } from '../../../utils/kakaoShare';
 import { RdBadge, RdButton, RdIconButton } from '../../parts/RdButtons';
-import { sleep } from '../../parts/RdDemo';
 import { RdField, RdInput, RdSelect } from '../../parts/RdInputs';
 import { RdDialog } from '../../parts/RdModal';
 import { RdNotice } from '../../parts/RdNotices';
 import { IconCheck, IconErrorCircle, IconPencil, IconSend } from '../../parts/icons';
-import {
-  EXAMPLE_INVITE_URL, FAKE_MS, FAMILY_ITEMS, FAMILY_MAX, FAMILY_RELATIONS, FAMILY_SCOPES, familyRelationText, familyStatusText, scopeLabel,
-  type FamilyItem,
-} from './accountData';
+import { FAMILY_MAX, FAMILY_RELATIONS, FAMILY_SCOPES, familyRelationText, familyStatusText, scopeLabel, type FamilyItem } from './accountData';
 import { IconCopy, IconPlus, IconTrash, MyLine, MyResult } from './myShared';
 import './account.css';
 
-// 8단계 묶음 8 · 가족 지정 창(4-3). 정본: 00-27 §8.2·§8.3 · 00-36 §4.2 · 4단계 묶음 1 캔버스.
+// 10-6 · 가족 지정 창(4-3). 정본: 00-27 §8.2·§8.3·§9.1 · 00-36 §4.2. 호출·검증은 지금 components/mypage/MyPageFamilyDesignation.tsx와 같다.
+// 초대 = 카카오톡 공유 + 링크 복사(항상 노출, §9.1-4-1). 링크 모양 `/invite/:token`은 이미 나간 것과 같아야 한다(00-44 §9-5-3 10-9).
 // 같은 창 안에서 목록과 추가·수정 칸을 갈아끼운다(2단계 판 07 ⑥). 삭제 확인 = 이어봄 창, 코드 문구 그대로 [취소][삭제]만(새 글 없음, #8).
 
 interface FormState {
@@ -29,23 +30,39 @@ const EMPTY: FormState = { name: '', phone: '', email: '', relationship: 'CHILD'
 type Msg = { tone: 'ok' | 'err'; text: string } | null;
 type Errors = Partial<Record<'name' | 'phone' | 'etc', string>>;
 
-export function FamilyDialog({ variant, onClose }: { variant?: string; onClose: () => void }) {
-  // variant: empty = 빈 목록 · full = 10명 · form = 추가 칸 열림 · loading = 불러오는 중
-  const [items, setItems] = useState<FamilyItem[]>(
-    variant === 'empty' ? [] : variant === 'full'
-      ? Array.from({ length: FAMILY_MAX }, (_, i) => ({ ...FAMILY_ITEMS[i % FAMILY_ITEMS.length], id: `x${i}` }))
-      : FAMILY_ITEMS,
-  );
-  const [showForm, setShowForm] = useState(variant === 'form');
+const errText = (e: unknown) => (e instanceof ApiError ? e.message : '서버와 통신 중 오류가 발생했습니다.');
+
+export function FamilyDialog({ onClose }: { onClose: () => void }) {
+  const [items, setItems] = useState<FamilyItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [inviting, setInviting] = useState<string | null>(null);
+  // 방금 발급한 초대 링크 — 카카오 공유 성공 여부와 무관하게 링크 복사를 항상 같이 보여준다(§9.1-4-1)
   const [lastLink, setLastLink] = useState<{ itemId: string; url: string } | null>(null);
   const [deleting, setDeleting] = useState<FamilyItem | null>(null);
   const [delBusy, setDelBusy] = useState(false);
+
+  const fetchList = useCallback(async () => {
+    if (!getToken('USER')) return;
+    try {
+      setItems(await apiFetch<FamilyItem[]>('/api/family-designations', 'USER'));
+    } catch {
+      /* 조회 실패는 조용히 무시 — 다시 열면 재시도된다(지금 화면과 같다) */
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchList();
+    // 클릭 핸들러 안에서 동기 호출해야 팝업 차단을 피한다 — SDK 로드는 창이 열릴 때 미리 시작해 둔다
+    void ensureKakaoShareReady();
+  }, [fetchList]);
 
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const closeForm = () => {
@@ -88,83 +105,91 @@ export function FamilyDialog({ variant, onClose }: { variant?: string; onClose: 
       window.setTimeout(() => document.querySelector<HTMLElement>('.rd-dialog [aria-invalid="true"]')?.focus(), 0);
       return;
     }
+    if (!getToken('USER')) return;
 
     setSaving(true);
     setMsg(null);
-    await sleep(FAKE_MS);
-    setSaving(false);
-    if (editingId) {
-      setItems((list) =>
-        list.map((it) =>
-          it.id === editingId
-            ? {
-                ...it,
-                name: form.name.trim(),
-                relationship: form.relationship,
-                relationshipEtc: form.relationship === 'OTHER' ? form.relationshipEtc.trim() : null,
-                scope: form.scope,
-                priority: Number(form.priority) || 1,
-              }
-            : it,
-        ),
-      );
-    } else {
-      setItems((list) => [
-        ...list,
-        {
-          id: `n${list.length + 1}-${Date.now()}`,
-          name: form.name.trim(),
-          phone: `${form.phone.trim().slice(0, 3)}-****-${form.phone.trim().slice(-4)}`,
-          email: form.email.trim() ? `${form.email.trim().slice(0, 1)}***@${form.email.trim().split('@')[1] ?? ''}` : null,
-          relationship: form.relationship,
-          relationshipEtc: form.relationship === 'OTHER' ? form.relationshipEtc.trim() : null,
-          scope: form.scope,
-          priority: Number(form.priority) || 1,
-          status: 'DRAFT',
-          tokenExpiresAt: null,
-          declinedAt: null,
-          acceptedAt: null,
-        },
-      ]);
+    try {
+      const body: Record<string, unknown> = {
+        name: form.name.trim(),
+        relationship: form.relationship,
+        relationshipEtc: form.relationship === 'OTHER' ? form.relationshipEtc.trim() : undefined,
+        scope: form.scope,
+        priority: Number(form.priority) || 1,
+      };
+      if (form.phone.trim()) body.phone = form.phone.trim();
+      if (form.email.trim()) body.email = form.email.trim();
+      await apiFetch(`/api/family-designations${editingId ? `/${editingId}` : ''}`, 'USER', {
+        method: editingId ? 'PATCH' : 'POST',
+        body: JSON.stringify(body),
+      });
+      setMsg({ tone: 'ok', text: editingId ? '수정되었습니다.' : '등록되었습니다.' });
+      closeForm();
+      await fetchList();
+    } catch (e) {
+      // 서버 검사 문구(전화번호 형식 · 10명 상한 등)는 입력 칸이 아니라 폼 위 결과 글로 보인다 — 지금 화면과 같다
+      setMsg({ tone: 'err', text: errText(e) });
+    } finally {
+      setSaving(false);
     }
-    setMsg({ tone: 'ok', text: editingId ? '수정되었습니다.' : '등록되었습니다.' });
-    closeForm();
   };
 
-  // 실제로는 카카오톡 공유 창이 뜨고, 새 초대 링크가 이 줄 아래에 남는다
+  // 00-27 §9.1-4 — 폴백 사다리: ①카카오톡 공유 → ②링크 복사(항상 노출). navigator.share는 쓰지 않는다(§9.1-4-1).
   const invite = async (it: FamilyItem) => {
+    if (!getToken('USER')) return;
     setInviting(it.id);
     setMsg(null);
     setLastLink(null);
-    await sleep(FAKE_MS);
-    setItems((list) => list.map((x) => (x.id === it.id ? { ...x, status: 'PENDING', tokenExpiresAt: '2099-01-01' } : x)));
-    setLastLink({ itemId: it.id, url: EXAMPLE_INVITE_URL });
-    setInviting(null);
+    try {
+      const data = await apiFetch<{ inviteToken: string }>(`/api/family-designations/${it.id}/invite`, 'USER', { method: 'POST' });
+      const url = `${window.location.origin}/invite/${data.inviteToken}`;
+      // §9.1-4 카톡 카드 — 실명·관계·"엔딩노트"·"사망 통지" 금지(단톡방 전원에게 보이는 미리보기). 버튼 라벨은 "가족 확인하기"(§9.1-4-3)
+      shareViaKakao({
+        title: '이어봄 — 가족 확인 요청',
+        description: '가족 확인 요청이 도착했습니다.',
+        imageUrl: FAMILY_INVITE_CARD_IMAGE_URL,
+        url,
+        buttonLabel: '가족 확인하기',
+      });
+      setLastLink({ itemId: it.id, url });
+      await fetchList();
+    } catch (e) {
+      setMsg({ tone: 'err', text: errText(e) });
+    } finally {
+      setInviting(null);
+    }
   };
 
+  // 이미 발급한 링크를 다시 쓴다 — 새 토큰을 또 발급하지 않는다
   const copyLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
+      setMsg({ tone: 'ok', text: '링크가 복사되었습니다. 1:1로 전달해 주세요.' });
     } catch {
-      /* 견본: 복사가 막혀 있어도 결과 글은 그대로 보인다 */
+      setMsg({ tone: 'ok', text: `링크: ${url} (복사에 실패해 직접 선택해 복사해 주세요)` });
     }
-    setMsg({ tone: 'ok', text: '링크가 복사되었습니다. 1:1로 전달해 주세요.' });
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !getToken('USER')) return;
     setDelBusy(true);
-    await sleep(FAKE_MS);
-    setItems((list) => list.filter((x) => x.id !== deleting.id));
-    setDelBusy(false);
-    setDeleting(null);
+    setMsg(null);
+    try {
+      await apiFetch(`/api/family-designations/${deleting.id}`, 'USER', { method: 'DELETE' });
+      await fetchList();
+    } catch (e) {
+      setMsg({ tone: 'err', text: errText(e) });
+    } finally {
+      setDelBusy(false);
+      setDeleting(null);
+    }
   };
 
   const errorCount = Object.values(errors).filter(Boolean).length;
-  const anyUnaccepted =items.some((it) => it.status !== 'ACCEPTED');
+  const anyUnaccepted = items.some((it) => it.status !== 'ACCEPTED');
 
   // ─ 불러오는 중
-  if (variant === 'loading') {
+  if (loading) {
     return (
       <RdDialog form width={560} title="가족 지정" onClose={onClose} footer={<RdButton place="dialog" onClick={onClose}>닫기</RdButton>}>
         <MyLine kind="loading">불러오는 중…</MyLine>
@@ -217,7 +242,7 @@ export function FamilyDialog({ variant, onClose }: { variant?: string; onClose: 
           {anyUnaccepted && !showForm && (
             <RdNotice>이 링크를 받은 분은 누구나 수락할 수 있습니다. 본인에게만 보내주세요.</RdNotice>
           )}
-          {msg && !showForm && <MyResult tone={msg.tone}>{msg.text}</MyResult>}
+          {msg && (!showForm || msg.tone === 'err') && <MyResult tone={msg.tone}>{msg.text}</MyResult>}
 
           {!showForm ? (
             items.length === 0 ? (

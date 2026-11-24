@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { BACKEND_URL } from '../../config';
+import { useNavigate } from 'react-router-dom';
+import { BACKEND_URL, providerLabel } from '../../config';
 import { ApiError, apiFetch, apiFetchRaw, registerSessionExpiredHandler } from '../../lib/api';
 import {
   PENDING_RETURN_PATH_KEY, clearLegacyUserLocalStorage, clearSession, getDisplayName, getToken,
@@ -11,6 +12,8 @@ import {
   type LoginNoticeInput, type SocialProvider,
 } from '../pages/auth/LoginDialogs';
 import { LOGIN_ERROR_FALLBACK, LOGIN_ERROR_MESSAGES } from './loginErrors';
+import { LINK_ERROR_FALLBACK, LINK_ERROR_MESSAGES, LINK_RESULT_KEY, type LinkResult } from '../pages/my/accountData';
+import { PV } from '../pages/my/myData';
 
 // 00-44 §9-5-3 10-1 · 지금 App.tsx의 세션·로그인 흐름을 새 쪽으로 옮긴 것.
 // 세션 저장·읽기와 탭 간 공유는 지금 `lib/storage.ts`를 그대로 쓴다(키 값이 같아야 이미 로그인한 사용자의 세션이 이어진다 — 00-34 §4.2).
@@ -59,6 +62,7 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '처리 �
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const toast = useRdToast();
+  const navigate = useNavigate();
   const [currentUser, setCurrentUser] = useState<string | null>(() => {
     clearLegacyUserLocalStorage();
     return getDisplayName('USER');
@@ -146,6 +150,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const newProvider = params.get('newProvider');
       if (tempToken && email && existingProvider && newProvider) setLink({ tempToken, email, existingProvider, newProvider });
       clean();
+    }
+
+    // 마이페이지에서 소셜 계정을 더 연동하고 돌아온 주소 `/#mypage?linkSuccess=KAKAO` · `?linkError=…` — 결과를 담아 두고 마이페이지로 보낸다.
+    // 허브가 담아 둔 결과를 읽어 계정 연동 창을 다시 연다(지금 App.tsx의 동작과 같다).
+    if (hash.startsWith('#mypage')) {
+      const q = new URLSearchParams(hash.split('?')[1]);
+      const ok = q.get('linkSuccess');
+      const bad = q.get('linkError');
+      if (ok || bad) {
+        const result: LinkResult = ok
+          ? { ok: true, text: `${providerLabel(ok)} 계정이 연동되었습니다.` }
+          : { ok: false, text: LINK_ERROR_MESSAGES[bad as string] ?? LINK_ERROR_FALLBACK };
+        sessionStorage.setItem(LINK_RESULT_KEY, JSON.stringify(result));
+        navigate(PV.hub, { replace: true });
+      }
     }
 
     const loginError = new URLSearchParams(search).get('loginError');

@@ -14,6 +14,7 @@ import { IconChevronDown, IconChevronLeft, IconChevronRight, IconChevronUp } fro
 import { useIsPhone } from '../../useIsPhone';
 import { NoteSectionForm } from './NoteSectionForm';
 import { PhotoFlow, type PhotoMode } from './PhotoFlow';
+import { PV } from '../my/myData';
 import { downloadText, printWillDraft, SaveStatus, type SaveState } from './prepCommon';
 import type { RecentOcr } from './photoOcr';
 import {
@@ -318,7 +319,7 @@ function EndingNoteBody() {
   const notesTab = (
     <>
       {family.length === 0 && (
-        <RdNotice tone="info" title="지정한 가족이 없어 항목을 공개할 대상을 지정할 수 없습니다." action={<RdTextLink href="/preview/mypage" onClick={(e) => { e.preventDefault(); navigate('/preview/mypage'); }}>가족 지정하기</RdTextLink>} />
+        <RdNotice tone="info" title="지정한 가족이 없어 항목을 공개할 대상을 지정할 수 없습니다." action={<RdTextLink href={PV.family} onClick={(e) => { e.preventDefault(); navigate(PV.family, { state: { back: true } }); }}>가족 지정하기</RdTextLink>} />
       )}
       <div className="rd-pr-notes">
         <nav className="rd-pr-toc" aria-label="목차">

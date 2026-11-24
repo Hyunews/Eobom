@@ -7,6 +7,7 @@ import { RdMenuSheet } from './RdMenuSheet';
 import { useLeave } from './useLeave';
 import { MOBILE_MAX } from '../nav';
 import { useAuth } from '../auth/AuthProvider';
+import { ReleaseBand } from '../pages/my/ReleaseBand';
 
 interface Props {
   children: React.ReactNode;
@@ -137,6 +138,7 @@ export function RdLayout({ children }: Props) {
       </div>
       {!phone && panel.mounted && <div className="rd-scrim" aria-hidden="true" data-leaving={panel.leaving ? '' : undefined} onClick={close} />}
       {phone && sheet.mounted && <RdMenuSheet leaving={sheet.leaving} onClose={closeSheet} onLogin={onLogin} user={currentUser} onLogout={logout} />}
+      <ReleaseBand />
       <main className="rd-main">{children}</main>
       <RdFooter />
     </div>

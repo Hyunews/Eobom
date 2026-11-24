@@ -1,61 +1,66 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { ApiError, apiFetch } from '../../../lib/api';
+import { formatKstDate } from '../../../utils/kstDate';
 import { RdButton } from '../../parts/RdButtons';
-import { sleep } from '../../parts/RdDemo';
 import { RdCheck } from '../../parts/RdInputs';
 import { RdDialog } from '../../parts/RdModal';
 import { IconCheckCircle, IconErrorCircle } from '../../parts/icons';
-import { FAKE_MS, WITHDRAW_ALREADY, WITHDRAW_EMPTY, WITHDRAW_RECORDS, type WithdrawPreview } from './accountData';
+import type { WithdrawPreview } from './accountData';
 import { MyDl, MyLine } from './myShared';
 import './account.css';
 
-// 8단계 묶음 8 · 회원 탈퇴 창(4-10~4-12) — 같은 창 안에서 5장을 갈아끼운다. 정본: 00-36 §4.3 · 06-05 §5.4-2.
+// 10-6 · 회원 탈퇴 창(4-10~4-12) — 같은 창 안에서 5장을 갈아끼운다. 정본: 00-36 §4.3 · 06-05 §5.4-2.
 //   1 무엇이 지워지는가 → 2 내려받기 → 3 30일 보관 → 4 확인 → 5 접수
 // #10: 이용자에게 보이는 "엔딩노트 섹션 N개" → "엔딩노트 항목 N개". 신청은 시각만 찍고 아무것도 지우지 않는다(서버).
 // 🔴 되살리기는 자동이 아니다 — 30일 안에 다시 로그인해 "계속 이용"을 눌러야 취소된다(4-18).
 
 type Step = 'delete' | 'export' | 'grace' | 'confirm' | 'done';
 
-const addDays = (days: number): string => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-
 export function WithdrawDialog({
-  variant,
   onClose,
   onDone,
   onGoExport,
 }: {
-  /** records(기본) · empty = 지워질 기록 없음 · loading · loadfail · done = 이미 신청된 계정 · submitfail = 신청 실패 */
-  variant?: string;
   onClose: () => void;
-  /** 5장 [확인] — 실제로는 로그아웃시킨다 */
+  /** 5장 [확인] — 로그아웃시킨다 */
   onDone: () => void;
   /** 2장 [내려받기] — 유족 메시지 보관함으로 */
   onGoExport: () => void;
 }) {
-  const preview: WithdrawPreview | null =
-    variant === 'loading' || variant === 'loadfail' ? null : variant === 'empty' ? WITHDRAW_EMPTY : variant === 'done' ? WITHDRAW_ALREADY : WITHDRAW_RECORDS;
-
-  const [step, setStep] = useState<Step>(variant === 'done' ? 'done' : 'delete');
+  const [preview, setPreview] = useState<WithdrawPreview | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [step, setStep] = useState<Step>('delete');
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [scheduledAt, setScheduledAt] = useState<string | null>(preview?.deletionScheduledAt ?? null);
+  const [scheduledAt, setScheduledAt] = useState<string | null>(null);
+
+  // 이미 신청된 계정이면 바로 5장(접수 결과)으로 — 지금 WithdrawalModal과 같다
+  useEffect(() => {
+    apiFetch<WithdrawPreview>('/api/me/deletion-preview', 'USER')
+      .then((p) => {
+        setPreview(p);
+        if (p.deletionScheduledAt) {
+          setScheduledAt(p.deletionScheduledAt);
+          setStep('done');
+        }
+      })
+      .catch(() => setLoadError(true));
+  }, []);
 
   const submit = async () => {
     if (!agreed || submitting) return;
     setSubmitting(true);
     setError(null);
-    await sleep(FAKE_MS);
-    setSubmitting(false);
-    if (variant === 'submitfail') {
-      setError('탈퇴 신청 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
-      return;
+    try {
+      const data = await apiFetch<{ deletionScheduledAt: string }>('/api/me/deletion-request', 'USER', { method: 'POST' });
+      setScheduledAt(data.deletionScheduledAt);
+      setStep('done');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '탈퇴 신청 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setSubmitting(false);
     }
-    setScheduledAt(addDays(preview?.graceDays ?? 30));
-    setStep('done');
   };
 
   // 접수된 뒤·신청 중에는 바깥을 눌러도 Esc로도 닫히지 않는다(닫으면 결과를 못 본다)
@@ -64,7 +69,7 @@ export function WithdrawDialog({
   if (!preview) {
     return (
       <RdDialog footLine width={560} title="회원 탈퇴" onClose={onClose} footer={<RdButton place="dialog" onClick={onClose}>닫기</RdButton>}>
-        {variant === 'loadfail' ? (
+        {loadError ? (
           <MyLine kind="error">정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</MyLine>
         ) : (
           <MyLine kind="loading">불러오는 중…</MyLine>
@@ -183,7 +188,7 @@ export function WithdrawDialog({
 
       {step === 'done' && (
         <p className="rd-dialog__desc">
-          {scheduledAt ? `${scheduledAt}까지 보관된 뒤 삭제됩니다. ` : ''}그 전에 다시 로그인해 “계속 이용”을 선택하면 취소할 수 있습니다.
+          {scheduledAt ? `${formatKstDate(scheduledAt, '-')}까지 보관된 뒤 삭제됩니다. ` : ''}그 전에 다시 로그인해 “계속 이용”을 선택하면 취소할 수 있습니다.
         </p>
       )}
     </RdDialog>

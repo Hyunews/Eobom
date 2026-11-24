@@ -14,6 +14,7 @@ import { RdAlertDialog, RdConfirmDialog, RdDangerDialog, RdDialog } from '../../
 import { RdState } from '../../parts/RdState';
 import { IconChevronLeft, IconChevronRight, IconDoc, IconErrorCircle } from '../../parts/icons';
 import { useIsPhone } from '../../useIsPhone';
+import { PV } from '../my/myData';
 import { relationLabel, type FamilyItem } from './noteData';
 import { extensionForMime, fmtClock, markRecordNoticeSeen, MAX_RECORD_MINUTES, recordNoticeSeen, useVoiceCapture, type PendingVoice, type SavedMedia } from './voice';
 import './prep.css';
@@ -750,7 +751,7 @@ function FarewellBody() {
     </div>
   );
 
-  const goFamily = () => navigate('/preview/mypage');
+  const goFamily = () => navigate(PV.family, { state: { back: true } });
 
   return (
     <div className="rd-container rd-screen rd-pr-farewell">
