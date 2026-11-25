@@ -520,15 +520,6 @@
 .rd-root .rd-pr-ocr__page + .rd-pr-ocr__page {
   margin-top: 16px;
 }
-.rd-root .rd-pr-photo__line {
-  height: 8px;
-  background: var(--rd-shadow);
-}
-.rd-root .rd-pr-photo__badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-}
 .rd-root .rd-pr-photo__hit {
   position: absolute;
   border: 2px solid var(--rd-point);

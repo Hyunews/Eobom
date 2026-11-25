@@ -6,8 +6,6 @@ import { RELATIONSHIP_LABEL } from '../../../components/endingNote/constants';
 
 export { RELATIONSHIP_LABEL };
 
-/** 로그인 창 미리보기(`/preview/login`)가 응답 시간을 흉내 내는 짧은 지연 — 10-9에서 그 미리보기와 함께 지운다 */
-export const FAKE_MS = 700;
 
 // ───── 내 정보(4-2) ─────
 export const CONTACT_TIME_OPTIONS: { value: string; label: string }[] = [

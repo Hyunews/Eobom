@@ -3864,34 +3864,11 @@
 }
 
 
-/* ───── 8단계 묶음 5에서 부품으로 올린 것 — 묶음 4 prep.css에 있던 미리보기 상태 고르기 · 화면 틀 · 한 줄 안내 · 정의 목록 · 두 칸 · 입력 창 안 세로 간격 ───── */
-.rd-root .rd-demo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin: 24px 0 0;
-  padding: 10px 14px;
-  border: 1px dashed var(--rd-dot);
-  background: var(--rd-paper);
-  font-size: var(--rd-fs-small);
-  color: var(--rd-ink-small);
-}
-.rd-root .rd-demo .rd-select {
-  min-width: 260px;
-}
-.rd-root .rd-demo .rd-input {
-  height: 40px;
-  font-size: 14px;
-}
 .rd-root .rd-screen {
   display: flex;
   flex-direction: column;
   gap: 32px;
   padding-block: 64px 56px;
-}
-.rd-root .rd-screen > .rd-demo {
-  margin: -32px 0 0;
 }
 .rd-root .rd-formstack .rd-notice {
   gap: 10px;
@@ -3941,13 +3918,6 @@
   .rd-root .rd-screen {
     padding-block: 32px 40px;
     gap: 24px;
-  }
-  .rd-root .rd-screen > .rd-demo {
-    margin: -16px 0 0;
-  }
-  .rd-root .rd-demo .rd-select {
-    min-width: 0;
-    width: 100%;
   }
   .rd-root .rd-grid2 {
     grid-template-columns: minmax(0, 1fr);

@@ -1,11 +1,5 @@
 /* 8단계 묶음 5 — 사후 정리(행정 가이드 · 유품 정리 · 장사시설 · 지도 창 · 부고장 · 디지털 정산 · 업체 자세히 보기) 화면 전용 값.
    부품(parts.css)에 없는 배치만 둔다. 전부 .rd-root 아래 rd-af- 접두어로 가둔다. 값 출처 = 2단계 캔버스 4개. */
-
-.rd-root .rd-af-gatebox {
-  position: relative;
-  min-height: 520px;
-}
-
 /* ───── 행정 가이드 (판 2-1~2-3) ───── */
 .rd-root .rd-af-guide {
   display: grid;
@@ -190,19 +184,6 @@
   justify-content: flex-start;
   margin-top: auto;
   padding-top: 12px;
-}
-.rd-root .rd-af-addr {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.rd-root .rd-af-addr__row {
-  display: flex;
-  gap: 8px;
-}
-.rd-root .rd-af-addr__row .rd-input {
-  flex: 1;
-  min-width: 0;
 }
 
 /* ───── 디지털 정산 (판 2-20 10-22 재구성 · 2-21 · 2-24) ───── */

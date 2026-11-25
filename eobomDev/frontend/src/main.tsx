@@ -2,6 +2,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { RootApp } from './redesign/RootApp'
+import { RdErrorBoundary } from './redesign/RdErrorBoundary'
 import './redesign/redesign.css'
 import './redesign/parts/parts.css'
 import './redesign/pages/landing.css'
@@ -23,6 +24,8 @@ if (pathname === '/' && (hash.includes('loginSuccess') || hash.includes('socialL
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <RootApp />
+    <RdErrorBoundary>
+      <RootApp />
+    </RdErrorBoundary>
   </React.StrictMode>,
 )

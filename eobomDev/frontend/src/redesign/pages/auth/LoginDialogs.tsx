@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { RdButton, RdTextLink } from '../../parts/RdButtons';
-import { sleep } from '../../parts/RdDemo';
 import { RdConsentGroup, type RdConsentItem } from '../../parts/RdInputs';
 import { RdDialog } from '../../parts/RdModal';
 import { RdNotice } from '../../parts/RdNotices';
 import { RdTabs } from '../../parts/RdNav';
-import { FAKE_MS } from '../my/accountData';
 import { formatKstDate } from '../../../utils/kstDate';
 import { providerLabel } from '../../../config';
 import { MyResult } from '../my/myShared';
@@ -176,7 +174,7 @@ const IconPersonPlus = () => (
   </svg>
 );
 
-/** 실제 로그인에서 넘기는 값 — 있으면 견본 값·가짜 대기 대신 이것을 쓴다 */
+/** 실제 로그인에서 넘기는 값 */
 export interface LinkLive {
   email: string;
   existingProvider: string;
@@ -185,20 +183,13 @@ export interface LinkLive {
   onSubmit: (action: 'MERGE' | 'CREATE_NEW') => Promise<string | null>;
 }
 
-export function LinkDialog({ variant, onClose, live }: { variant?: string; onClose: () => void; live?: LinkLive }) {
-  // variant: err1 / err2 = 실패 글 둘 · busy = 처리 중(세 버튼이 흐려지기만 하고 글자는 그대로)
-  const [busy, setBusy] = useState(variant === 'busy');
-  const [error, setError] = useState(variant === 'err1' ? '처리 중 오류가 발생했습니다. 다시 시도해주세요.' : variant === 'err2' ? '서버와 통신 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.' : '');
+export function LinkDialog({ onClose, live }: { onClose: () => void; live: LinkLive }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const choose = async (action: 'MERGE' | 'CREATE_NEW') => {
     setBusy(true);
     setError('');
-    if (!live) {
-      await sleep(FAKE_MS);
-      setBusy(false);
-      onClose();
-      return;
-    }
     const failed = await live.onSubmit(action);
     setBusy(false);
     if (failed) setError(failed);
@@ -222,9 +213,9 @@ export function LinkDialog({ variant, onClose, live }: { variant?: string; onClo
       }
     >
       <p className="rd-dialog__desc">
-        <strong>{live?.email ?? 'hong@example.com'}</strong>로 이미 <strong>{live ? providerLabel(live.existingProvider) : '카카오'}</strong> 계정이 가입되어 있어요.
+        <strong>{live.email}</strong>로 이미 <strong>{providerLabel(live.existingProvider)}</strong> 계정이 가입되어 있어요.
         <br />
-        지금 로그인하신 <strong>{live ? providerLabel(live.newProvider) : '네이버'}</strong> 계정을 어떻게 처리할까요?
+        지금 로그인하신 <strong>{providerLabel(live.newProvider)}</strong> 계정을 어떻게 처리할까요?
       </p>
       {error && <div className="rd-ac-errline"><MyResult tone="err">{error}</MyResult></div>}
     </RdDialog>
@@ -242,20 +233,13 @@ export interface RecoveryLive {
   onLogout: () => void;
 }
 
-export function RecoveryDialog({ variant, onClose, live }: { variant?: string; onClose: () => void; live?: RecoveryLive }) {
-  // variant: busy = 처리 중(두 버튼 잠김) · fail = 실패 글
-  const [busy, setBusy] = useState(variant === 'busy');
-  const [error, setError] = useState(variant === 'fail' ? '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' : '');
+export function RecoveryDialog({ onClose, live }: { onClose: () => void; live: RecoveryLive }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const keepUsing = async () => {
     setBusy(true);
     setError('');
-    if (!live) {
-      await sleep(FAKE_MS);
-      setBusy(false);
-      onClose();
-      return;
-    }
     const failed = await live.onKeep();
     setBusy(false);
     if (failed) setError(failed);
@@ -268,13 +252,13 @@ export function RecoveryDialog({ variant, onClose, live }: { variant?: string; o
       onClose={noop}
       footer={
         <>
-          <RdButton kind="secondary" place="dialog" disabled={busy} onClick={live ? live.onLogout : onClose}>로그아웃</RdButton>
+          <RdButton kind="secondary" place="dialog" disabled={busy} onClick={live.onLogout}>로그아웃</RdButton>
           <RdButton place="dialog" busy={busy} busyText="처리 중…" onClick={keepUsing}>계속 이용</RdButton>
         </>
       }
     >
       <p className="rd-dialog__desc">
-        {live ? formatKstDate(live.scheduledAt, '-') : '2026-11-15'}에 삭제될 예정입니다. 계속 이용하시려면 아래 “계속 이용”을 눌러 탈퇴 신청을 취소해 주세요. 누르지 않고 로그아웃하면 탈퇴 신청이 그대로 유지됩니다.
+        {formatKstDate(live.scheduledAt, '-')}에 삭제될 예정입니다. 계속 이용하시려면 아래 “계속 이용”을 눌러 탈퇴 신청을 취소해 주세요. 누르지 않고 로그아웃하면 탈퇴 신청이 그대로 유지됩니다.
       </p>
       {error && <div className="rd-ac-errline"><MyResult tone="err">{error}</MyResult></div>}
     </RdDialog>
@@ -290,8 +274,7 @@ export interface ConsentLive {
   onDecline: () => void;
 }
 
-export function ConsentRequiredDialog({ variant, onClose, live }: { variant?: string; onClose: () => void; live?: ConsentLive }) {
-  // variant: fail = 실패 글
+export function ConsentRequiredDialog({ live }: { onClose?: () => void; live: ConsentLive }) {
   const consent = useConsent();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -300,19 +283,9 @@ export function ConsentRequiredDialog({ variant, onClose, live }: { variant?: st
     if (!consent.ready || busy) return;
     setBusy(true);
     setError('');
-    if (live) {
-      const failed = await live.onAgree();
-      setBusy(false);
-      if (failed) setError(failed);
-      return;
-    }
-    await sleep(FAKE_MS);
+    const failed = await live.onAgree();
     setBusy(false);
-    if (variant === 'fail') {
-      setError('처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
-      return;
-    }
-    onClose();
+    if (failed) setError(failed);
   };
 
   if (consent.viewer) return consent.viewer;
@@ -324,7 +297,7 @@ export function ConsentRequiredDialog({ variant, onClose, live }: { variant?: st
       onClose={noop}
       footer={
         <>
-          <RdButton kind="secondary" place="dialog" className="rd-ac-fit" disabled={busy} onClick={live ? live.onDecline : onClose}>동의하지 않고 로그아웃</RdButton>
+          <RdButton kind="secondary" place="dialog" className="rd-ac-fit" disabled={busy} onClick={live.onDecline}>동의하지 않고 로그아웃</RdButton>
           <RdButton place="dialog" className="rd-ac-fit" disabled={!consent.ready} busy={busy} busyText="처리 중…" onClick={agree}>동의하고 계속하기</RdButton>
         </>
       }
