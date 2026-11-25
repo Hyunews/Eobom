@@ -18,6 +18,14 @@
 > 원인 = Gemini 판정이 `gemini_tasks.md`에만 적히고 이 파일 판정 칸은 비어 있었음. 🔴 **판정은 이 파일의 그 항목 칸에 적는다**(`GEMINI.md`).
 
 ---
+## 2026-11-25 | [Sonnet] 디자인 개편 10단계 10-7·10-8 반려 3건 처리 — 사업자 문의 건수 읽기 전용 API · 사업자·전문가 정지 글에 문의 이메일 · 운영자 파기 기록 종류 거르기 (브랜치 redesign)
+
+- **근거 스펙**: walkthrough 11-25 10-7·10-8 항목의 [Opus 판정] · docs/00_핵심플랫폼/00-44_디자인_기준_개편_명세서.md §9-5-2 · §9-5-3
+- **건드린 파일**: eobomDev/backend/src/controllers/leadController.ts · routes/partnerRoutes.ts · controllers/partnerController.ts · controllers/expertController.ts / eobomDev/frontend/src/redesign/pages/partner/PartnerSession.tsx · pages/admin/AdminAfterDeathPages.tsx
+- **결과**: ① **`GET /api/partner/leads/count?status=REQUESTED,NOTIFIED`** 추가(`countMyLeads`) — 읽기 전용, 상태를 바꾸지 않음, 스키마 변경 없음. 동의 없는 리드 제외 조건은 목록과 같음. 라우트는 `/leads/:leadNo`보다 앞에 둠. `PartnerSession.tsx`의 `countWaitingLeads`는 이것만 한 번 부르게 바꿈(옛 "전달됨 먼저·접수 나중" 두 번 호출과 순서 주석 삭제) → 홈·메뉴 숫자를 읽어도 접수 건이 전달됨으로 넘어가지 않음. ② **정지 글** — `partnerController.ts:62`·`expertController.ts:67` `SUSPENDED` = `이용이 정지된 계정입니다. 문의: ${CONTACT_EMAIL}`(`config/contact.ts` import). ③ **운영자 파기 기록** — 종류 칩(전체·V·R·L·I, 대기 탭과 같은 마크업·툴팁)을 기록 탭 위에 되살림, 고르면 서버 `?type=`으로 다시 읽고 1쪽으로 돌아감.
+- **편차**: 없음(반려 지시대로). 건수 API의 `status`는 쉼표 여러 값을 받게 일반화함 — 한 번 호출로 접수+전달됨을 합산하기 위함.
+- **다음 에이전트가 알아야 할 것**: 🔴 건수 API는 **새 서버 코드**라 운영 반영은 코드 배포 때(스키마 없음 → `migrate-prod` 불필요). 사람 실기동 확인 항목: 사업자 홈 열기 전후 `접수` 건이 그대로인지 · 정지 계정 로그인 글 · 운영자 파기 기록 칩. 검증: backend·frontend `npx tsc --noEmit` 출력 없음 · `npm run build`(frontend) 통과. dev 서버는 띄우지 않음.
+
 ## 2026-11-25 | [Sonnet] 디자인 개편 10단계 묶음 10-8 운영자 — 로그인 · 홈 · 알림 종 · 심사 3종 · 시설·상담 3종 · 회원 · 추모관 · 부고장 · 사망 확인 · 파기 · 요율 · 정산서 자리 · 감사로그 · 운영자 계정 17화면을 실제 서버에 연결 (브랜치 redesign, 미리보기 `/preview/admin/…`)
 
 - **근거 스펙**: docs/00_핵심플랫폼/00-44_디자인_기준_개편_명세서.md §9-5-2 · §9-5-3 10-8 줄 / 00-37 §3.3 · §4.1 / 01-05 §14-5·§14-9 / 02-03 §7.4 / 00-41 §5.3 / 06-05 §5.6-8-3

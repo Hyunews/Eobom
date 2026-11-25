@@ -231,10 +231,12 @@ export function AdminPurgePage() {
   const [logMeta, setLogMeta] = useState({ total: 0, page: 1 });
   const [logPhase, setLogPhase] = useState<AdminPhase>('loading');
   const [logTick, setLogTick] = useState(0);
+  // 10-8 반려 ③: 기록도 종류(V·R·L·I)로 거른다 — 서버 `?type=`
+  const [logKind, setLogKind] = useState<'' | PurgeKind>('');
   useEffect(() => {
     if (tab !== 'log') return undefined;
     let alive = true;
-    adminApi<any>(`/api/admin/farewell-purge/logs?page=${logPage}&pageSize=${ADMIN_PAGE_SIZE}`)
+    adminApi<any>(`/api/admin/farewell-purge/logs?page=${logPage}&pageSize=${ADMIN_PAGE_SIZE}${logKind ? `&type=${logKind}` : ''}`)
       .then((r) => {
         if (!alive) return;
         const d = r.data ?? {};
@@ -248,7 +250,7 @@ export function AdminPurgePage() {
     return () => {
       alive = false;
     };
-  }, [tab, logPage, logTick]);
+  }, [tab, logPage, logKind, logTick]);
 
   const items = expired.rows;
   const todos = archive.rows;
@@ -354,6 +356,21 @@ export function AdminPurgePage() {
         )}
         {tab === 'log' && (
           <>
+            <div className="rd-ad-chips" role="group" aria-label="파기 기록 종류 거르기">
+              <button type="button" className={`rd-ad-chip${logKind === '' ? ' is-on' : ''}`} aria-pressed={logKind === ''} onClick={() => { setLogKind(''); setLogPage(1); setLogPhase('loading'); }}>전체</button>
+              {KINDS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`rd-ad-chip${logKind === k ? ' is-on' : ''}`}
+                  aria-pressed={logKind === k}
+                  data-tip={PURGE_KIND_TIP[k]}
+                  onClick={() => { setLogKind(k); setLogPage(1); setLogPhase('loading'); }}
+                >
+                  {PURGE_KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
             <AdminViewNotice view={logPhase} />
             {logPhase === 'ready' && (
               <>

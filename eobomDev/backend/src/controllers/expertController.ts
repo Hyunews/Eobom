@@ -7,6 +7,7 @@ import prisma from '../config/prisma';
 import { JWT_SECRET } from '../config/jwt';
 import { encryptField, decryptField } from '../utils/crypto';
 import { kstIso } from '../utils/kst';
+import { CONTACT_EMAIL } from '../config/contact';
 import { INTRO_MAX_LENGTH, findBlockedIntroMessage } from '../utils/facilityIntro';
 import { normalizePhone,isValidPhoneLength, maskPhone, MIN_PHONE_DIGITS, MAX_PHONE_DIGITS } from '../utils/phone';
 
@@ -64,7 +65,7 @@ export const verifyExpertBearerToken = (req: Request): ExpertAccessPayload | nul
 const EXPERT_STATUS_MESSAGE: Record<string, string> = {
   PENDING: '가입 심사가 진행 중입니다. 자격 확인 후 승인 결과를 안내드립니다.',
   REJECTED: '가입이 반려되었습니다. 반려 사유를 확인해주세요.',
-  SUSPENDED: '이용이 정지된 계정입니다. 고객센터로 문의해주세요.',
+  SUSPENDED: `이용이 정지된 계정입니다. 문의: ${CONTACT_EMAIL}`,
 };
 
 // 가입 신청 (`POST /api/expert/signup`) — 승인 전까지 로그인 불가. 자동승인 없음(§ 법적 리스크 메모 참고)

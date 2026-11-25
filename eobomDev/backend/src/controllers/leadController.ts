@@ -180,6 +180,35 @@ const markNotifiedIfNeeded = async (lead: LeadWithFacility): Promise<LeadWithFac
 };
 
 // 내 시설 리드 목록 (`GET /api/partner/leads?status=&facilityId=&page=&pageSize=`)
+/**
+ * 내 시설 리드 건수 — 읽기 전용(상태를 바꾸지 않는다). 홈·메뉴 숫자용.
+ * 🔴 목록 API(listMyLeads)는 접수 건을 전달됨으로 바꾸므로, 숫자만 필요할 땐 이쪽을 부른다.
+ * `?status=REQUESTED,NOTIFIED`처럼 쉼표로 여러 상태를 합산할 수 있다. 동의 없는 리드는 목록과 같이 뺀다(§7.1).
+ */
+export const countMyLeads = async (req: Request, res: Response) => {
+  const decoded = verifyPartnerBearerToken(req);
+  if (!decoded) {
+    return res.status(401).json({ status: 'error', message: '인증 토큰이 없거나 유효하지 않습니다.' });
+  }
+  const statuses = String((req.query.status as string) || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  try {
+    const count = await prisma.lead.count({
+      where: {
+        partnerId: decoded.id,
+        thirdPartyConsentAt: { not: null },
+        ...(statuses.length ? { status: { in: statuses } } : {}),
+      },
+    });
+    return res.json({ status: 'success', count });
+  } catch (error) {
+    console.error('리드 건수 조회 실패:', error);
+    return res.status(500).json({ status: 'error', message: '리드 건수 조회 중 오류가 발생했습니다.' });
+  }
+};
+
 export const listMyLeads = async (req: Request, res: Response) => {
   const decoded = verifyPartnerBearerToken(req);
   if (!decoded) {

@@ -6,6 +6,7 @@ import prisma from '../config/prisma';
 import { JWT_SECRET } from '../config/jwt';
 import { encryptField, decryptField } from '../utils/crypto';
 import { normalizePhone, isValidPhoneLength, MIN_PHONE_DIGITS, MAX_PHONE_DIGITS } from '../utils/phone';
+import { CONTACT_EMAIL } from '../config/contact';
 
 // 사업자(Partner) 인증 — B2C User와 완전히 분리된 토큰 체계 (docs 01-05 §3, §6.1, §6.4)
 // aud: 'partner' 클레임으로 B2C 토큰과 교차 사용을 막는다. B2C authController.ts와 시크릿은
@@ -59,7 +60,7 @@ export const verifyPartnerBearerToken = (req: Request): PartnerAccessPayload | n
 const PARTNER_STATUS_MESSAGE: Record<string, string> = {
   PENDING: '가입 심사가 진행 중입니다. 승인 후 로그인하실 수 있습니다.',
   REJECTED: '가입이 반려되었습니다. 반려 사유를 확인해주세요.',
-  SUSPENDED: '이용이 정지된 계정입니다. 고객센터로 문의해주세요.',
+  SUSPENDED: `이용이 정지된 계정입니다. 문의: ${CONTACT_EMAIL}`,
 };
 
 // 가입 신청 (`POST /api/partner/signup`) — 승인 전까지 로그인 불가 (docs 01-05 §3.2)

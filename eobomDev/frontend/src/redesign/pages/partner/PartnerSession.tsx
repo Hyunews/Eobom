@@ -41,13 +41,12 @@ const readSession = (): PartnerSessionInfo | null => {
 };
 
 /**
- * 응답 전 문의 수 — 접수 + 전달됨. 새 API 없이 지금 목록 API의 `count`로 센다(00-44 §9-5-3 10-7 · 01-05 §14-3).
- * 🔴 순서가 중요하다: 목록을 부르면 서버가 접수 건을 전달됨으로 바꾼다(01-05 §4.3). "전달됨"을 먼저 세고 "접수"를 나중에 세야 한 건이 두 번 세어지지 않는다.
+ * 응답 전 문의 수 — 접수 + 전달됨. 읽기 전용 `GET /api/partner/leads/count`로 센다(10-7 반려 ①, 00-44 §9-5-3).
+ * 🔴 목록 API(`/leads`)는 부르면 서버가 접수 건을 전달됨으로 바꾼다(01-05 §4.3) — 숫자만 필요할 땐 부르지 않는다.
  */
 async function countWaitingLeads(): Promise<number> {
-  const notified = await partnerApi('/api/partner/leads?status=NOTIFIED&page=1&pageSize=1');
-  const requested = await partnerApi('/api/partner/leads?status=REQUESTED&page=1&pageSize=1');
-  return (notified.count ?? 0) + (requested.count ?? 0);
+  const r = await partnerApi('/api/partner/leads/count?status=REQUESTED,NOTIFIED');
+  return r.count ?? 0;
 }
 
 async function countWaitingConsults(): Promise<number> {

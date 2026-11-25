@@ -3,7 +3,7 @@ import { signup, login, refresh, getMe, updateMe } from '../controllers/partnerC
 import { submitClaim, listMyClaims, listMyFacilities } from '../controllers/claimController';
 import { updateMyFacility } from '../controllers/partnerFacilityController';
 import { addFacilityImage, removeFacilityImage, setCoverImage } from '../controllers/facilityMediaController';
-import { listMyLeads, getMyLeadDetail, updateMyLeadStatus } from '../controllers/leadController';
+import { listMyLeads, countMyLeads, getMyLeadDetail, updateMyLeadStatus } from '../controllers/leadController';
 import { requirePartnerAuth } from '../middleware/requireAuth';
 
 const router = Router();
@@ -39,6 +39,8 @@ router.patch('/facilities/:id/images/cover', setCoverImage);
 
 // 리드(업체 문의) 조회·상태 신고 (docs 01-05 §11 4단계, §6.1)
 router.get('/leads', listMyLeads);
+// 리드 건수(읽기 전용 · 상태 안 바꿈) — 🔴 '/leads/:leadNo'보다 앞에 둔다
+router.get('/leads/count', countMyLeads);
 // 내 시설 리드 상세 — 본인 시설 건만
 router.get('/leads/:leadNo', getMyLeadDetail);
 // 리드 상태 신고(응답·성사·무산) — 허용된 전이만
