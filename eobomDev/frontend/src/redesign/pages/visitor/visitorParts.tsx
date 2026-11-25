@@ -37,12 +37,11 @@ export function Chrysanthemum({ size = 56, className }: { size?: number; classNa
 }
 
 /**
- * 조문객 화면 주소 머리. 🔴 10-9(라우트 교체)에서 PREVIEW를 ''로 바꾸면 이미 나간 링크 모양(/o/:slug · /m/:slug ·
- * /memorial-extend/:token · /invite/:token)과 같아진다 — 조문객 화면의 주소는 전부 이 상수로만 만든다.
+ * 조문객 화면 주소 머리. 🔄 10-9 교체됨 — 이미 나간 링크 모양(/o/:slug · /m/:slug ·
+ * /memorial-extend/:token · /invite/:token) 그대로다 — 조문객 화면의 주소는 전부 이 상수로만 만든다.
  */
-export const PREVIEW = '/preview';
-export const visitorPath = (tail: string) => `${PREVIEW}/visitor/${tail}`;
-export const HOME_HREF = `${PREVIEW}/landing`;
+export const visitorPath = (tail: string) => `/${tail}`;
+export const HOME_HREF = '/';
 
 /**
  * 조문객 화면 바깥 틀. 검색에 잡히지 않게 한다 — 07-03 §6.3 · 00-13 §7.2-2(noindex, nofollow).

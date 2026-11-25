@@ -747,7 +747,7 @@ function FarewellBody() {
   const endingLink = (
     <div className="rd-pr-linkrow">
       <span>장례 희망·연명의료 등 남겨두실 것이 있다면</span>
-      <RdTextLink href="/preview/ending-note" onClick={(e) => { e.preventDefault(); navigate('/preview/ending-note'); }}>디지털 엔딩노트</RdTextLink>
+      <RdTextLink href="/ending-note" onClick={(e) => { e.preventDefault(); navigate('/ending-note'); }}>디지털 엔딩노트</RdTextLink>
     </div>
   );
 

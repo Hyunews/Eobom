@@ -126,7 +126,7 @@ export function GuidePage() {
   // 전문가 상담은 로그인이 필요한 화면(00-34 §2.2) — 로그인 전에는 이동 대신 로그인 요구 창
   const counsel = () => {
     if (!isMember) setGate(true);
-    else navigate('/preview/counseling');
+    else navigate('/counseling');
   };
 
   const openTask = TASKS.find((t) => t.id === openId) ?? null;

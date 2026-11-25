@@ -438,7 +438,7 @@ function FacilityBody() {
                     )}
                   </div>
                   <h3 className="rd-card__title">
-                    <Link className="rd-af-fac__name" to={`/preview/facility/${x.id}`} state={{ distanceKm: x.distanceKm }}>{x.name}</Link>
+                    <Link className="rd-af-fac__name" to={`/facility/${x.id}`} state={{ distanceKm: x.distanceKm }}>{x.name}</Link>
                   </h3>
                   <p className="rd-af-fac__addr">{x.location}</p>
                   {!phone && (
@@ -473,7 +473,7 @@ function FacilityBody() {
               {items.map((x) => (
                 <li className="rd-list__li rd-af-frow" key={x.id}>
                   <div className="rd-af-frow__main">
-                    <Link className="rd-af-fac__name rd-af-frow__name" to={`/preview/facility/${x.id}`} state={{ distanceKm: x.distanceKm }}>{x.name}</Link>
+                    <Link className="rd-af-fac__name rd-af-frow__name" to={`/facility/${x.id}`} state={{ distanceKm: x.distanceKm }}>{x.name}</Link>
                     <span className="rd-af-frow__addr">{!phone && <IconPin size={14} />}{x.location}</span>
                   </div>
                   <RdButton kind="secondary" place="row" className="rd-af-frow__btn" aria-label={`${x.name} 카카오 지도`} onClick={() => setMapOf(x)}>

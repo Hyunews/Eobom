@@ -389,7 +389,7 @@ function EndingNoteBody() {
     <>
       {/* 06-05 §7.2 (2026-09-30 개발자 확정) — 음성으로 남기려는 사람이 찾는 자리. 설명 문구는 두지 않는다. */}
       <div style={{ marginBottom: 16 }}>
-        <RdTextLink href="/preview/farewell-messages" onClick={(e) => { e.preventDefault(); navigate('/preview/farewell-messages'); }}>음성 메시지 남기기</RdTextLink>
+        <RdTextLink href="/farewell-messages" onClick={(e) => { e.preventDefault(); navigate('/farewell-messages'); }}>음성 메시지 남기기</RdTextLink>
       </div>
       <div className="rd-pr-willnotice"><RdNotice tone="caution" title={NOT_A_WILL_NOTICE} /></div>
       <div className="rd-pr-will">

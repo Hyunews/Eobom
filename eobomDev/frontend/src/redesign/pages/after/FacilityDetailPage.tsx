@@ -72,7 +72,7 @@ function FacilityDetailBody() {
   }, [id, tick]);
 
   const back = (
-    <Link className="rd-link rd-af-back" to="/preview/facility">
+    <Link className="rd-link rd-af-back" to="/facility">
       <IconChevronLeft size={16} />
       <span>검색 결과로</span>
     </Link>
@@ -89,7 +89,7 @@ function FacilityDetailBody() {
           </RdState>
         )}
         {load.kind === 'missing' && (
-          <RdState kind="empty" title="시설을 찾을 수 없습니다" desc="주소를 다시 확인해 주세요." link={<Link className="rd-link" to="/preview/facility"><span>검색 결과로</span></Link>} />
+          <RdState kind="empty" title="시설을 찾을 수 없습니다" desc="주소를 다시 확인해 주세요." link={<Link className="rd-link" to="/facility"><span>검색 결과로</span></Link>} />
         )}
       </div>
     );

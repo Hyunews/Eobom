@@ -2,10 +2,10 @@
 // 🔄 10-8: 숫자·알림은 서버 응답(GET /admin/dashboard · /admin/notifications)을 읽는다 — 예시 값은 지웠다. 아래 타입은 서버 응답 모양(adminDashboardController.ts)과 같다.
 
 export const PV_ADMIN = {
-  index: '/preview/admin',
-  login: '/preview/admin/login',
-  home: '/preview/admin/home',
-  site: '/preview',
+  index: '/admin',
+  login: '/admin/login',
+  home: '/admin/home',
+  site: '/',
 } as const;
 
 export type AdminRole = 'SUPERADMIN' | 'OPERATOR';

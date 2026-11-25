@@ -8,8 +8,8 @@ import './legal.css';
 
 // 8단계 묶음 9 — 법적 문서(이용약관·처리방침) 공통 틀. 정본: 00-21 §0.4(두 화면 공통) · 5단계 캔버스 판 5-1~5-3.
 // 지금 LegalDocLayout 과 같은 쓰임(조 단위 목차 자동 수집)이되, 새 값으로 처음부터 그린다. 지금 화면 파일은 고치지 않는다.
-// 10단계 교체 때 바꿀 것: 아래 두 주소를 실제 주소(/privacy · /)로.
-export const LEGAL_PATH = { privacy: '/preview/privacy', home: '/preview/landing' } as const;
+// 10-9: 실제 주소(/privacy · /)로 교체됨.
+export const LEGAL_PATH = { privacy: '/privacy', home: '/' } as const;
 
 interface TocEntry {
   id: string;

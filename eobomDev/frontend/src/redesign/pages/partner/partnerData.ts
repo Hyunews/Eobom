@@ -2,19 +2,19 @@
 // 🔄 10-7: 미리보기가 지어낸 예시 값(시설·문의·상담·이름)은 지웠다 — 화면은 서버 응답을 읽는다. 여기엔 이름표·고르기 목록·규칙만 남는다.
 
 export const PV_PARTNER = {
-  login: '/preview/partner/login',
-  home: '/preview/partner/home',
-  inquiries: '/preview/partner/inquiries',
-  facility: '/preview/partner/facility',
-  link: '/preview/partner/link',
-  account: '/preview/partner/account',
-  settlement: '/preview/partner/settlement',
+  login: '/partner/login',
+  home: '/partner/home',
+  inquiries: '/partner/inquiries',
+  facility: '/partner/facility',
+  link: '/partner/link',
+  account: '/partner/account',
+  settlement: '/partner/settlement',
   // 묶음 11 · 전문가 — 같은 틀, 메뉴만 다르다
-  expertHome: '/preview/partner/expert/home',
-  expertConsults: '/preview/partner/expert/consults',
-  expertProfile: '/preview/partner/expert/profile',
-  expertAds: '/preview/partner/expert/ads',
-  site: '/preview',
+  expertHome: '/partner/expert/home',
+  expertConsults: '/partner/expert/consults',
+  expertProfile: '/partner/expert/profile',
+  expertAds: '/partner/expert/ads',
+  site: '/',
 } as const;
 
 // ───── 메뉴 (01-05 §14-1) ─────

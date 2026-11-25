@@ -498,7 +498,7 @@ function ObituaryBodyPage() {
     return (
       <div className="rd-container rd-screen">
         <RdState kind="error" title="화면을 불러오지 못했습니다" desc="잠시 뒤 다시 열어 주세요. 계속되면 카카오톡으로 알려 주세요.">
-          <RdButton kind="secondary" place="row" onClick={() => navigate('/preview/landing')}>홈으로</RdButton>
+          <RdButton kind="secondary" place="row" onClick={() => navigate('/')}>홈으로</RdButton>
           <RdButton place="row" onClick={() => { setLoading(true); setTick((t) => t + 1); }}>새로 고침</RdButton>
         </RdState>
       </div>

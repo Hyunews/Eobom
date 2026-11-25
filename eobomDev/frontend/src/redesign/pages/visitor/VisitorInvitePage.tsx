@@ -9,7 +9,7 @@ import { RdNotice } from '../../parts/RdNotices';
 import { RdDialog } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconErrorCircle } from '../../parts/icons';
-import { PREVIEW, VisitorShell, VsConnectionFailed, VsFoot, VsLinkButton, VsLoadingText } from './visitorParts';
+import { VisitorShell, VsConnectionFailed, VsFoot, VsLinkButton, VsLoadingText } from './visitorParts';
 import { RELATIONSHIP_LABEL, SCOPE_LABEL, type ExInvite } from './visitorData';
 
 // /invite/:token — 가족 지정 초대 받기(판 3-8 기본·거절 확인 · 3-9 결과·상태). 정본: 3단계 캔버스 묶음 2-다 · 00-27 §9.1.
@@ -140,7 +140,7 @@ export function VisitorInvitePage() {
     // 00-27 §9.1-4-2 — 수락 결과를 과장하지 않는다. 열람은 사망 확인 이후다(06-04 §8.1).
     body = (
       <RdState kind="done" title="수락되었습니다." desc={data ? `${data.designatorName}님의 가족으로 연결됐습니다.` : undefined}>
-        <VsLinkButton kind="secondary" href={`${PREVIEW}/ending-note`}>내 엔딩노트 만들기</VsLinkButton>
+        <VsLinkButton kind="secondary" href="/ending-note">내 엔딩노트 만들기</VsLinkButton>
         <VsLinkButton>이어봄 홈으로</VsLinkButton>
       </RdState>
     );

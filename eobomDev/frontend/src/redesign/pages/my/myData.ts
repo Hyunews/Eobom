@@ -5,21 +5,21 @@ import type { RdBadgeKind } from '../../parts/RdButtons';
 
 // ───── 미리보기 주소 ─────
 export const PV = {
-  hub: '/preview/mypage',
+  hub: '/mypage',
   // 🔄 10-28 · 가족 지정 창이 바로 열리는 주소 — 엔딩노트·보관함의 [가족 지정하기]·[가족 추가]가 간다(허브가 ?dialog=family를 읽어 연다)
-  family: '/preview/mypage?dialog=family',
-  list: '/preview/my-obituaries-memorials',
-  memorial: '/preview/memorial',
-  guestbook: '/preview/my-guestbook',
-  consult: '/preview/my-consultations',
-  obituary: '/preview/obituary',
-  endingNote: '/preview/ending-note',
-  farewell: '/preview/farewell-messages',
-  digital: '/preview/digital-estate',
-  counseling: '/preview/counseling',
+  family: '/mypage?dialog=family',
+  list: '/my-obituaries-memorials',
+  memorial: '/memorial',
+  guestbook: '/my-guestbook',
+  consult: '/my-consultations',
+  obituary: '/obituary',
+  endingNote: '/ending-note',
+  farewell: '/farewell-messages',
+  digital: '/digital-estate',
+  counseling: '/counseling',
   // 묶음 8
-  familyShared: '/preview/family-shared',
-  login: '/preview/login',
+  familyShared: '/family-shared',
+  login: '/login',
 } as const;
 
 export const memorialManageUrl = (slug: string) => `${PV.memorial}?slug=${slug}`;
