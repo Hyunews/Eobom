@@ -259,7 +259,8 @@ export const getUserDetailForAdmin = async (req: Request, res: Response) => {
         },
         // 정지 창 "이 회원이 연 부고장 n건" + 각 글로 가는 링크 — 건수·링크뿐, 내용은 넣지 않는다(§3.1)
         obituaries: {
-          select: { id: true, closedAt: true, createdAt: true },
+          // 10-8: 정지 창이 "이 회원이 연 부고장" 줄에 故 이름을 보이려고 `deceased.name`을 더한다(추가형 — 지금 화면은 읽지 않는 칸)
+          select: { id: true, closedAt: true, createdAt: true, deceased: { select: { name: true } } },
           orderBy: { createdAt: 'desc' },
         },
         _count: { select: { memorialGuestbooks: true } },

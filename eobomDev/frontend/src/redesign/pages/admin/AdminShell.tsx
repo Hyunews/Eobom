@@ -1,17 +1,14 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { RdButton } from '../../parts/RdButtons';
-import type { DemoOption } from '../../parts/RdDemo';
-import { RdSelect } from '../../parts/RdInputs';
 import { IconArrow } from '../../parts/icons';
 import { IconLockSmall, IconShield, PartnerRoot } from '../partner/PartnerShell';
+import { useAdminSession } from './AdminSession';
 import {
-  ADMIN_NAME,
   NOTIFICATION_KIND_LABEL,
   PV_ADMIN,
   adminMenuGroups,
   adminPath,
-  sampleNotifications,
   timeAgo,
   type AdminBadges,
   type AdminNotification,
@@ -24,6 +21,7 @@ import './admin.css';
 // 사업자 틀(묶음 10 PartnerShell)과 뿌리(PartnerRoot) · 위 먹색 바(.rd-pt-top) · 왼쪽 메뉴 260(.rd-pt-side)을 같이 쓰고,
 // 묶음 제목 · 알림 종 · 등급 표시 · 데스크톱 전용 최소폭 1200만 이 폴더 CSS(.rd-ad)가 더한다.
 // 이용자 헤더·바닥글이 없는 포털 전용 틀이라 PreviewApp의 RdLayout 밖에서 연다.
+// 🔄 10-8: 이름·등급·건수·알림 종은 로그인한 운영자의 값(AdminSession) — 등급·알림 고르기(미리보기 전용)는 지웠다.
 
 export const IconKey = ({ size = 14, label }: { size?: number; label?: string }) => (
   <svg
@@ -47,23 +45,6 @@ const IconBell = ({ size = 22 }: { size?: number }) => (
     <path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
   </svg>
 );
-
-/** 미리보기 전용 — 등급·알림 상태를 주소(?role=operator · ?bell=empty)로 들고 다녀 화면을 옮겨도 유지한다. */
-export function useAdminPreview() {
-  const [params, setParams] = useSearchParams();
-  const { search } = useLocation();
-  const role: AdminRole = params.get('role') === 'operator' ? 'OPERATOR' : 'SUPERADMIN';
-  const bell: 'some' | 'empty' = params.get('bell') === 'empty' ? 'empty' : 'some';
-  const setPreview = (next: { role?: AdminRole; bell?: 'some' | 'empty' }) => {
-    const p = new URLSearchParams(params);
-    const r = next.role ?? role;
-    const b = next.bell ?? bell;
-    if (r === 'OPERATOR') p.set('role', 'operator'); else p.delete('role');
-    if (b === 'empty') p.set('bell', 'empty'); else p.delete('bell');
-    setParams(p, { replace: true });
-  };
-  return { role, bell, search, setPreview };
-}
 
 /** 위 먹색 바 — 왼쪽 "이어봄" · 오른쪽 [알림 종] · "이어봄 홈으로". 로그인 화면엔 종이 없다. */
 export function AdminTopBar({ bell }: { bell?: React.ReactNode }) {
@@ -173,7 +154,7 @@ export function AdminBell({
 
 export function AdminShell({
   role,
-  name = ADMIN_NAME,
+  name,
   badges,
   current,
   notifications,
@@ -182,7 +163,7 @@ export function AdminShell({
   children,
 }: {
   role: AdminRole;
-  name?: string;
+  name: string;
   badges: AdminBadges;
   current: string;
   notifications: AdminNotification[];
@@ -191,8 +172,7 @@ export function AdminShell({
   children: React.ReactNode;
 }) {
   const navigate = useNavigate();
-  const { search } = useLocation();
-  const to = (key: string) => `${adminPath(key)}${search}`;
+  const to = (key: string) => adminPath(key);
   const go = (key: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     navigate(to(key));
@@ -269,66 +249,25 @@ export function AdminShell({
   );
 }
 
-/** 화면마다 같은 틀 — 등급·알림 상태는 주소에서 읽는다. [로그아웃] → 로그인 화면 */
-export function AdminShellFor({
-  current,
-  badges,
-  children,
-}: {
-  current: string;
-  badges: AdminBadges;
-  children: React.ReactNode;
-}) {
+/** 화면마다 같은 틀 — 이름·등급·건수·알림은 로그인한 운영자의 것(AdminSession). [로그아웃] → 로그인 화면 */
+export function AdminShellFor({ current, children }: { current: string; children: React.ReactNode }) {
   const navigate = useNavigate();
-  const { role, bell, search } = useAdminPreview();
-  const [items, setItems] = useState<AdminNotification[]>(() => (bell === 'empty' ? [] : sampleNotifications()));
-  // 미리보기 고르기로 알림 상태를 바꾸면 목록을 다시 채운다
-  useEffect(() => {
-    setItems(bell === 'empty' ? [] : sampleNotifications());
-  }, [bell]);
+  const { session, badges, notifications, readAll, signOut } = useAdminSession();
   return (
     <AdminShell
-      role={role}
+      role={session?.role ?? 'OPERATOR'}
+      name={session?.name ?? ''}
       badges={badges}
       current={current}
-      notifications={items}
-      onReadAll={() => setItems((list) => list.map((n) => ({ ...n, unread: false })))}
-      onLogout={() => navigate(`${PV_ADMIN.login}${search}`)}
+      notifications={notifications}
+      onReadAll={() => { void readAll().catch(() => {}); }}
+      onLogout={() => {
+        signOut();
+        navigate(PV_ADMIN.login);
+      }}
     >
       {children}
     </AdminShell>
-  );
-}
-
-/** 미리보기 전용 고르기 한 칸(RdDemo의 DemoBar와 같은 모양, 한 상자에 여러 칸을 둘 수 있다). 실제 화면에는 없다 — 10단계 교체 때 지운다. */
-export function AdminDemoSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: DemoOption[];
-  onChange: (v: string) => void;
-}) {
-  const id = useId();
-  const groups = Array.from(new Set(options.map((o) => o.group ?? '')));
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <RdSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-        {groups.map((g) =>
-          g ? (
-            <optgroup key={g} label={g}>
-              {options.filter((o) => o.group === g).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </optgroup>
-          ) : (
-            options.filter((o) => !o.group).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)
-          ),
-        )}
-      </RdSelect>
-    </>
   );
 }
 

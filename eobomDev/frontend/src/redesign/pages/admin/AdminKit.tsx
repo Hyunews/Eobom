@@ -1,15 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RdButton, type RdButtonKind, type RdButtonPlace } from '../../parts/RdButtons';
-import { sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdField, RdInput, RdSelect } from '../../parts/RdInputs';
 import { RdDialog } from '../../parts/RdModal';
 import { RdState } from '../../parts/RdState';
 import { IconChevronLeft, IconSearch } from '../../parts/icons';
 import { StatusText } from '../partner/partnerCommon';
-import { AdminDemoSelect, AdminShellFor, AdminTitle, IconKey, useAdminPreview } from './AdminShell';
-import { PREVIEW_PAGE_SIZE, type Tone } from './adminSamples';
-import { badgesOf, type AdminRole } from './adminData';
+import { AdminShellFor, AdminTitle, IconKey } from './AdminShell';
+import { useAdminSession } from './AdminSession';
+import { ADMIN_PAGE_SIZE, type Tone } from './adminLabels';
 import './adminScreens.css';
 
 // 8단계 묶음 13 · 운영자 화면 공통 조각. 정본: 00-37 §4.1(목록 380 + 고른 건의 상세 카드 · 이어봄 창 · 열쇠) · §3.3.
@@ -17,7 +16,8 @@ import './adminScreens.css';
 
 export const SUPER_ONLY = 'SUPERADMIN만';
 
-export const useIsSuper = () => useAdminPreview().role === 'SUPERADMIN';
+/** 로그인한 운영자가 SUPERADMIN인가 — 열쇠 버튼을 흐리게 하는 근거일 뿐이고, 막는 것은 서버(requireSuperAdmin)다 */
+export const useIsSuper = () => useAdminSession().session?.role === 'SUPERADMIN';
 
 // ───────────── 열쇠 버튼 ─────────────
 /**
@@ -75,34 +75,14 @@ export function AdminPager({ page, total, count, onChange }: { page: number; tot
   );
 }
 
-// ───────────── 미리보기 전용 줄 ─────────────
-export type AdminView = 'ready' | 'empty' | 'loading' | 'loadfail';
-const VIEWS: DemoOption[] = [
-  { value: 'ready', label: '기본' },
-  { value: 'empty', label: '빈 목록' },
-  { value: 'loading', label: '불러오는 중', group: '상태' },
-  { value: 'loadfail', label: '불러오기 실패', group: '상태' },
-];
-const ROLES: DemoOption[] = [
-  { value: 'SUPERADMIN', label: 'SUPERADMIN' },
-  { value: 'OPERATOR', label: 'OPERATOR (열쇠 버튼 흐림)' },
-];
-
-/** 미리보기 전용 — 실제 화면에는 없다(10단계 교체 때 지운다) */
-export function AdminDemoBar({ view, onView }: { view: AdminView; onView: (v: AdminView) => void }) {
-  const { role, setPreview } = useAdminPreview();
-  return (
-    <div className="rd-demo">
-      <AdminDemoSelect label="미리보기 전용 · 보기 상태" value={view} options={VIEWS} onChange={(v) => onView(v as AdminView)} />
-      <AdminDemoSelect label="로그인한 등급" value={role} options={ROLES} onChange={(v) => setPreview({ role: v as AdminRole })} />
-    </div>
-  );
-}
+// ───────────── 불러오는 상태 ─────────────
+/** 목록·상세를 서버에서 받는 동안 · 받고 난 뒤 · 받지 못했을 때 */
+export type AdminPhase = 'loading' | 'ready' | 'fail';
 
 /** 불러오는 중 · 불러오기 실패 — 본문 자리 */
-export function AdminViewNotice({ view }: { view: AdminView }) {
+export function AdminViewNotice({ view }: { view: AdminPhase }) {
   if (view === 'loading') return <p className="rd-pt-line" role="status">불러오는 중…</p>;
-  if (view === 'loadfail') return <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
+  if (view === 'fail') return <p className="rd-pt-line rd-pt-line--err" role="alert">불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
   return null;
 }
 
@@ -127,6 +107,8 @@ export function AdminListScreen({
   extra,
   above,
   initialId,
+  phase = 'ready',
+  paging,
 }: {
   current: string;
   title: string;
@@ -141,20 +123,24 @@ export function AdminListScreen({
   above?: React.ReactNode;
   /** 처음에 열어 둘 건 — 없으면 주소의 `?pick=` */
   initialId?: string;
+  /** 서버에서 받는 중 · 받고 난 뒤 · 못 받음 */
+  phase?: AdminPhase;
+  /** 서버가 쪽을 나눠 주는 목록(업체 문의 · 회원) — 주면 `items`는 그 쪽의 건이고 쪽 넘김·총 건수는 이 값을 쓴다 */
+  paging?: { page: number; total: number; count: number; onChange: (p: number) => void };
 }) {
   const [params] = useSearchParams();
   const pick = initialId ?? params.get('pick');
-  const [view, setView] = useState<AdminView>('ready');
+  const view = phase;
   const [page, setPage] = useState(() => {
     const at = pick ? items.findIndex((i) => i.id === pick) : -1;
-    return at >= 0 ? Math.floor(at / PREVIEW_PAGE_SIZE) + 1 : 1;
+    return at >= 0 ? Math.floor(at / ADMIN_PAGE_SIZE) + 1 : 1;
   });
   const [selected, setSelected] = useState<string | null>(pick);
   const first = useRef(true);
 
   const shown = view === 'ready' ? items : [];
-  const totalPages = Math.max(1, Math.ceil(shown.length / PREVIEW_PAGE_SIZE));
-  const pageItems = useMemo(() => shown.slice((page - 1) * PREVIEW_PAGE_SIZE, page * PREVIEW_PAGE_SIZE), [shown, page]);
+  const totalPages = paging ? paging.total : Math.max(1, Math.ceil(shown.length / ADMIN_PAGE_SIZE));
+  const pageItems = useMemo(() => (paging ? shown : shown.slice((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE)), [shown, page, paging]);
 
   useEffect(() => {
     if (first.current) {
@@ -163,20 +149,20 @@ export function AdminListScreen({
     }
     setPage(1);
     setSelected(null);
-  }, [resetKey, view]);
+  }, [resetKey]);
   // 거른 결과에서 사라진 건이 상세에 남지 않게
   const active = pageItems.find((i) => i.id === selected) ?? pageItems[0] ?? null;
 
   return (
-    <AdminShellFor current={current} badges={badgesOf(null)}>
+    <AdminShellFor current={current}>
       <div className="rd-ad-screen">
         <AdminTitle>
-          {title} <span className="rd-pt-count">총 {shown.length}건</span>
+          {title} <span className="rd-pt-count">총 {paging && view === 'ready' ? paging.count : shown.length}건</span>
         </AdminTitle>
         {above}
         {filters && <div className="rd-ad-filters">{filters}</div>}
         {view !== 'ready' && <AdminViewNotice view={view} />}
-        {view === 'empty' || (view === 'ready' && shown.length === 0) ? (
+        {view === 'ready' && shown.length === 0 ? (
           <RdState kind="empty" title={emptyTitle} />
         ) : (
           view === 'ready' && (
@@ -200,7 +186,7 @@ export function AdminListScreen({
                       </li>
                     ))}
                   </ul>
-                  <AdminPager page={page} total={totalPages} count={shown.length} onChange={setPage} />
+                  <AdminPager page={paging ? paging.page : page} total={totalPages} count={paging ? paging.count : shown.length} onChange={paging ? paging.onChange : setPage} />
                 </div>
                 <section className="rd-pt-detail" aria-label="고른 건 상세">
                   {active && renderDetail(active.id)}
@@ -210,7 +196,6 @@ export function AdminListScreen({
           )
         )}
         {extra}
-        <AdminDemoBar view={view} onView={setView} />
       </div>
     </AdminShellFor>
   );
@@ -382,7 +367,6 @@ export function ReasonDialog({
       return;
     }
     setBusy(true);
-    await sleep(400);
     const refused = await onSubmit(text.trim());
     setBusy(false);
     if (typeof refused === 'string') setError(refused);

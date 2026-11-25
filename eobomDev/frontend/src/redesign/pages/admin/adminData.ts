@@ -1,6 +1,5 @@
 // 8단계 묶음 12 · 운영자 틀 미리보기 값. 정본: 00-37 §4.1 · §3.3 · 판 6-13(로그인) · 6-14(홈) · 6-26(알림 종).
-// 🔴 숫자·알림 줄은 미리보기가 지어낸 예시다(10단계 교체 때 서버 응답 GET /admin/dashboard · /admin/notifications 로 바꾼다).
-// 아래 타입은 서버 응답 모양(adminDashboardController.ts)과 같다.
+// 🔄 10-8: 숫자·알림은 서버 응답(GET /admin/dashboard · /admin/notifications)을 읽는다 — 예시 값은 지웠다. 아래 타입은 서버 응답 모양(adminDashboardController.ts)과 같다.
 
 export const PV_ADMIN = {
   index: '/preview/admin',
@@ -86,25 +85,12 @@ export const adminMenuGroups = (b: AdminBadges): AdminMenuGroup[] => [
   },
 ];
 
-export const ADMIN_NAME = '[예시] 운영자';
-
 // ───── 홈 건수 (GET /admin/dashboard) ─────
 export interface AdminDashboard {
   review: { partners: number; experts: number; claims: number };
   afterDeath: { deathPending: number; deathOverDue: number; deathOverTarget: number; purgeExpired: number };
   recent: { signups: number; errors: number };
 }
-
-export const DASHBOARD_READY: AdminDashboard = {
-  review: { partners: 2, experts: 1, claims: 3 },
-  afterDeath: { deathPending: 2, deathOverDue: 1, deathOverTarget: 1, purgeExpired: 4 },
-  recent: { signups: 12, errors: 0 },
-};
-export const DASHBOARD_ZERO: AdminDashboard = {
-  review: { partners: 0, experts: 0, claims: 0 },
-  afterDeath: { deathPending: 0, deathOverDue: 0, deathOverTarget: 0, purgeExpired: 0 },
-  recent: { signups: 0, errors: 0 },
-};
 
 export const badgesOf = (d: AdminDashboard | null): AdminBadges => ({
   partners: d?.review.partners ?? 0,
@@ -146,17 +132,6 @@ export const NOTIFICATION_KIND_LABEL: Record<NotificationKind, string> = {
   ARCHIVE_PENDING: '유족메시지 파기',
   RECENT_ERRORS: '감사로그',
 };
-
-const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
-
-/** 안 읽음 3 · 읽음 2 (판 6-26 — 종 숫자 3) */
-export const sampleNotifications = (): AdminNotification[] => [
-  { kind: 'DEATH_OVERDUE', text: '사망 확인이 대외 마감을 넘겼습니다.', at: minutesAgo(10), to: 'death', unread: true },
-  { kind: 'PARTNER_SIGNUP', text: '새 사업자 가입 신청이 있습니다.', at: minutesAgo(48), to: 'partners', unread: true },
-  { kind: 'PURGE_EXPIRED', text: '파기 대상이 4건 생겼습니다.', at: minutesAgo(3 * 60 + 5), to: 'purge', unread: true },
-  { kind: 'CLAIM_REQUEST', text: '시설 연동 신청이 있습니다.', at: minutesAgo(26 * 60), to: 'claims', unread: false },
-  { kind: 'EXPERT_SIGNUP', text: '새 전문가 가입 신청이 있습니다.', at: minutesAgo(3 * 24 * 60), to: 'experts', unread: false },
-];
 
 /** "10분 전" */
 export function timeAgo(iso: string, now = Date.now()): string {

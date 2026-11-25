@@ -912,36 +912,6 @@
 
 /* ───────── 미리보기 목차 ───────── */
 
-.rd-root .rd-pt-index {
-  width: 680px;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 56px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.rd-root .rd-pt-index__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--rd-ink);
-}
-
-.rd-root .rd-pt-index__list li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 14px 0;
-  border-bottom: 1px dotted var(--rd-dot);
-}
-
-.rd-root .rd-pt-index__list code {
-  font-size: 13px;
-  color: var(--rd-ink-small);
-}
-
 /* ───────── 휴대폰 (≤767px) ───────── */
 
 @media (max-width: 767px) {

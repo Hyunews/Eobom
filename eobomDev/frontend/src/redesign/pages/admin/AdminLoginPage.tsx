@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { RdButton } from '../../parts/RdButtons';
-import { DemoBar, sleep, type DemoOption } from '../../parts/RdDemo';
 import { RdField, RdInput } from '../../parts/RdInputs';
 import { RdNotice } from '../../parts/RdNotices';
 import { IconMail } from '../../parts/icons';
 import { IconLockSmall, IconShield, PartnerRoot } from '../partner/PartnerShell';
-import { AdminTopBar, useAdminPreview } from './AdminShell';
+import { AdminTopBar } from './AdminShell';
+import { useAdminSession } from './AdminSession';
+import { NET_ERROR, adminApi } from './adminApi';
 import { PV_ADMIN } from './adminData';
 import '../partner/partner.css';
 import './admin.css';
@@ -14,31 +15,22 @@ import './admin.css';
 // 8단계 묶음 12 · /preview/admin/login — 운영자 로그인. 정본: 00-37 §4.1 틀 · 판 6-13 · 00-44 §5-2(이 화면만 좁은 폭).
 // 가운데 카드 420: 방패 + "운영자 로그인" · 이메일 · 비밀번호 · [로그인]. 위 바에는 종이 없다. 로그인되면 홈으로(A-3).
 // 공개 가입·비밀번호 찾기 없음(계정은 seed-admin.ts로만, 00-37 §2.3).
-
-type Scenario = 'ok' | 'wrong' | 'locked' | 'network';
-const DEMOS: DemoOption[] = [
-  { value: 'ok', label: '정상 (홈으로)' },
-  { value: 'wrong', label: '이메일 또는 비밀번호 틀림', group: '실패' },
-  { value: 'locked', label: '연속 5회 실패 · 잠금 중', group: '실패' },
-  { value: 'network', label: '서버 통신 오류', group: '실패' },
-];
-
-// 서버 문구 그대로(adminController.ts login · LOCKED_MESSAGE)
-const SERVER_MSG: Record<Exclude<Scenario, 'ok'>, string> = {
-  wrong: '이메일 또는 비밀번호가 올바르지 않습니다.',
-  locked: '잠시 후 다시 시도해 주세요.',
-  network: '서버와 통신 중 오류가 발생했습니다.',
-};
+// 🔄 10-8: 실서버 연결 — POST /api/admin/login. 서버 글(틀림 · 5회 실패 잠금)은 서버가 보낸 그대로 보인다. 세션이 끝나 돌아오면 안내 글을 보인다.
 
 export function AdminLoginPage() {
   const navigate = useNavigate();
-  const { search } = useAdminPreview();
-  const [scenario, setScenario] = useState<Scenario>('ok');
+  const location = useLocation();
+  const { session, signIn } = useAdminSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(() => (location.state as { notice?: string } | null)?.notice ?? null);
   const [busy, setBusy] = useState(false);
+
+  // 이미 로그인돼 있으면 로그인 화면을 건너뛴다
+  useEffect(() => {
+    if (session) navigate(PV_ADMIN.home, { replace: true });
+  }, [session, navigate]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,13 +42,19 @@ export function AdminLoginPage() {
     setErrors(next);
     if (next.email || next.password) return;
     setBusy(true);
-    await sleep(600);
-    setBusy(false);
-    if (scenario === 'ok') {
-      navigate(`${PV_ADMIN.home}${search}`);
-      return;
+    try {
+      const r = await adminApi('/api/admin/login', { auth: false, method: 'POST', body: { email: email.trim(), password } });
+      if (!r.accessToken || !r.refreshToken || !r.admin) {
+        setServerError(NET_ERROR);
+        return;
+      }
+      signIn(r.accessToken, r.refreshToken, { name: r.admin.name, role: r.admin.role });
+      navigate(PV_ADMIN.home);
+    } catch (err) {
+      setServerError(err instanceof Error && err.message ? err.message : NET_ERROR);
+    } finally {
+      setBusy(false);
     }
-    setServerError(SERVER_MSG[scenario]);
   };
 
   return (
@@ -89,7 +87,6 @@ export function AdminLoginPage() {
           </div>
           <RdButton type="submit" kind="primary" place="screen" busy={busy} busyText="로그인 중…">로그인</RdButton>
         </form>
-        <DemoBar value={scenario} options={DEMOS} onChange={(v) => setScenario(v as Scenario)} />
       </main>
     </PartnerRoot>
   );
